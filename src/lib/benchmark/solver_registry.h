@@ -11,6 +11,7 @@
 #include "../dbdsvdx/dbdsvdx.h"
 #include "../dgesdd/dgesdd.h"
 #include "../dgesvd/dgesvd.h"
+#include "../haghani/haghani_svd.h"
 #include "../polar_decomposition/polar_svd.h"
 #include "types.h"
 
@@ -158,6 +159,34 @@ class SolverRegistry {
     register_polar_family.template operator()<
         SVD_Project::PolarAlgorithm::NewtonAccelerated>(
         "newton_accel", "Newton accelerated");
+
+    // Haghani polar-decomposition SVD
+    auto register_haghani =
+        [&]<SVD_Project::HaghaniDiagonalizer DiagMethod>(
+            const std::string& diag_name, ConcurrencyModel concurrency,
+            const std::string& diag_desc) {
+          reg.register_polar(
+              "haghani", diag_name, concurrency,
+              "Haghani polar + " + diag_desc,
+              [](const Eigen::MatrixXd& A) -> SVDOutput {
+                SVD_Project::Haghani_SVD<Eigen::MatrixXd, DiagMethod> svd;
+                svd.compute(A, Eigen::ComputeFullU | Eigen::ComputeFullV);
+                return {svd.matrixU(), svd.singularValues(), svd.matrixV()};
+              });
+        };
+
+    register_haghani.template operator()<
+        SVD_Project::HaghaniDiagonalizer::TridiagDC>(
+        "tridiag_dc", ConcurrencyModel::LapackDiag,
+        "Householder tridiagonal D&C (LAPACK dsyevd)");
+    register_haghani.template operator()<
+        SVD_Project::HaghaniDiagonalizer::SelfAdjointEigen>(
+        "self_adjoint_eigen", ConcurrencyModel::Serial,
+        "Eigen::SelfAdjointEigenSolver on H");
+    register_haghani.template operator()<
+        SVD_Project::HaghaniDiagonalizer::TwoSidedJacobi>(
+        "two_sided_jacobi", ConcurrencyModel::Serial,
+        "classical two-sided cyclic Jacobi on H");
 
     // ------------------------------------------------------------------------
     // Non-Polar Baselines (diagonalizer = "none")
