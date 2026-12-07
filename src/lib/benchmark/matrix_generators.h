@@ -44,6 +44,30 @@ inline void clamp_min_entries(Eigen::MatrixXd& A) {
   }
 }
 
+inline void apply_hdr_row_grading(Eigen::MatrixXd& A, int lo_exp, int hi_exp) {
+  const double amax = A.cwiseAbs().maxCoeff();
+  if (amax > 0.0) A /= amax;
+  const Eigen::Index m = A.rows();
+  for (Eigen::Index i = 0; i < m; ++i) {
+    const double t = (m > 1) ? static_cast<double>(i) / (m - 1) : 0.5;
+    A.row(i) *= std::pow(10.0, lo_exp + (hi_exp - lo_exp) * t);
+  }
+}
+
+
+inline void apply_hdr_sym_grading(Eigen::MatrixXd& A, int lo_exp, int hi_exp) {
+  const double amax = A.cwiseAbs().maxCoeff();
+  if (amax > 0.0) A /= amax;
+  const Eigen::Index m = A.rows(), n = A.cols();
+  for (Eigen::Index i = 0; i < std::min(m, n); ++i) {
+    const double t = (n > 1) ? static_cast<double>(i) / (n - 1) : 0.5;
+    const double d = std::pow(10.0, 0.5 * (lo_exp + (hi_exp - lo_exp) * t));
+    A.row(i) *= d;
+    A.col(i) *= d;
+  }
+}
+
+
 // Haar-distributed random orthogonal matrix via Householder QR with R_ii > 0
 inline Eigen::MatrixXd generate_orthogonal_matrix(int n, std::mt19937_64& rng) {
   std::normal_distribution<double> dist(0.0, 1.0);
@@ -360,6 +384,481 @@ class MatrixRegistry {
              S(1) = 100.0;
            }
            return build_from_spectrum(m, n, S, seed);
+         }});
+    
+    // 12. Wilkinson W+ (symmetric tridiagonal, nearly paired eigenvalues)
+    reg.register_family(
+        {"wilkinson",
+         "Wilkinson W+ tridiagonal (diag m..0..m, offdiag 1, odd order "
+         "embedded): nearly paired eigenvalues, polar structure stress",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           int w = (p % 2 == 1) ? p : p - 1;  // W+ is defined for odd order
+           int half = (w - 1) / 2;
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < w; ++i) {
+             A(i, i) = std::abs(static_cast<double>(half - i));
+             if (i + 1 < w) {
+               A(i, i + 1) = 1.0;
+               A(i + 1, i) = 1.0;
+             }
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 13. Rosser matrix
+    reg.register_family(
+        {"rosser",
+         "Rosser 8x8 integer symmetric (embedded): double sigma=1000, "
+         "nearly-equal triple near 1020, exact zero sigma and small sigma "
+         "100*sqrt(26)-510; ground truth in radicals",
+         true,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           static const int kRosser[8][8] = {
+               {611, 196, -192, 407, -8, -52, -49, 29},
+               {196, 899, 113, -192, -71, -43, -8, -44},
+               {-192, 113, 899, 196, 61, 49, 8, 52},
+               {407, -192, 196, 611, 8, 44, 59, -23},
+               {-8, -71, 61, 8, 411, -599, 208, 208},
+               {-52, -43, 49, 44, -599, 411, 208, 208},
+               {-49, -8, 8, 59, 208, 208, 99, -911},
+               {29, -44, 52, -23, 208, 208, -911, 99}};
+           int q = std::min(p, 8);
+           for (int i = 0; i < q; ++i)
+             for (int j = 0; j < q; ++j) A(i, j) = kRosser[i][j];
+
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           bool full = (p >= 8 && m >= 8 && n >= 8);
+           if (full) {
+             Eigen::VectorXd S(p);
+             double s_top = 10.0 * std::sqrt(10405.0);    
+             double s_hi = 510.0 + 100.0 * std::sqrt(26.0); 
+             double s_lo = 1.0 / (5.1 + std::sqrt(26.0));     
+             S(0) = s_top;
+             S(1) = s_top;  
+             S(2) = 1020.0;
+             S(3) = s_hi;
+             S(4) = 1000.0;
+             S(5) = 1000.0;
+             S(6) = s_lo;
+             S(7) = 0.0;
+             for (int i = 8; i < p; ++i) S(i) = 0.0;
+             inst.S_true = std::move(S);
+           }
+           inst.has_ground_truth = full;
+           inst.seed = seed;
+           inst.matrix_hash =
+               hash_matrix_instance(inst.A, inst.S_true, inst.has_ground_truth);
+           return inst;
+         }});
+
+    // 14. Frank matrix
+    reg.register_family(
+        {"frank",
+         "Frank matrix A(i,j) = p - max(i,j) (i <= j+1): det=1, reciprocal "
+         "eigenvalue pairs, condition number grows exponentially with n",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             for (int j = 0; j < p; ++j) {
+               if (i <= j + 1) A(i, j) = static_cast<double>(p - std::max(i, j));
+             }
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 15. Lotkin matrix
+    reg.register_family(
+        {"lotkin",
+         "Lotkin matrix: Hilbert 1/(i+j+1) with first row all ones; more "
+         "ill-conditioned than Hilbert, many small negative eigenvalues",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int j = 0; j < n; ++j) A(0, j) = 1.0;
+           for (int i = 1; i < m; ++i)
+             for (int j = 0; j < n; ++j)
+               A(i, j) = 1.0 / (static_cast<double>(i + j) + 1.0);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 16. Vandermonde matrix
+    reg.register_family(
+        {"vandermonde",
+         "Vandermonde with log-spaced nodes in [1/q, 1] (q in [1.6, 2.4]), "
+         "columns normalized: condition number grows superexponentially",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double q = 1.6 + 0.8 * frac;
+           double logq = std::log(q);
+           Eigen::MatrixXd A(m, n);
+           for (int j = 0; j < n; ++j) {
+             double x = (n > 1)
+                            ? std::exp(-logq * static_cast<double>(n - 1 - j) /
+                                       static_cast<double>(n - 1))
+                            : 1.0;
+             for (int i = 0; i < m; ++i) A(i, j) = std::pow(x, i);
+             double nrm = A.col(j).norm();
+             if (nrm > 0.0) A.col(j) /= nrm;
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 17. Demmel matrix 
+    reg.register_family(
+        {"demmel",
+         "Demmel matrix: singular values sigma_i = eps^i (eps in [0.3, "
+         "0.7]) with Haar U, V; tests whether small sigma survive the "
+         "bidiagonal QR path",
+         true,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double eps = 0.3 + 0.4 * frac;
+           Eigen::VectorXd S(p);
+           for (int i = 0; i < p; ++i) S(i) = std::pow(eps, i);
+           return build_from_spectrum(m, n, S, seed);
+         }});
+
+    // 18. Grcar matrix 
+    reg.register_family(
+        {"grcar",
+         "Grcar banded Toeplitz (-1 on 3 subdiagonals, 1 on diagonal and 3 "
+         "superdiagonals): non-normal, extremely eigenvalue-sensitive",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < m; ++i) {
+             for (int j = 0; j < n; ++j) {
+               int di = i - j;
+               if (di >= 1 && di <= 3) A(i, j) = -1.0;
+               else if (di >= -3 && di <= 0) A(i, j) = 1.0;
+             }
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 19. Gu-Eisenstat style clustered bidiagonal (D&C SVD stress)
+    reg.register_family(
+        {"gu_eisenstat",
+         "Bidiagonal unit-diagonal with tiny superdiagonal (eps in [1e-14, "
+         "1e-7]): one dense cluster of p nearly equal singular values, "
+         "D&C (dgesdd) deflation/orthogonality stress",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double eps = 1e-14 * std::pow(10.0, 7.0 * frac);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             A(i, i) = 1.0;
+             if (i + 1 < n) A(i, i + 1) = eps;
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 20. Demmel-Kahan graded bidiagonal (relative accuracy stress)
+    reg.register_family(
+        {"demmel_kahan",
+         "Demmel-Kahan graded bidiagonal B = D*G (D = diag(q^i), q in "
+         "[0.05, 0.45]): singular values decay geometrically, relative "
+         "accuracy stress for shifted QR (dgesvd)",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double q = 0.05 + 0.40 * frac;
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             A(i, i) = std::pow(q, i);
+             if (i + 1 < n) A(i, i + 1) = std::pow(q, i + 1);
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+    
+    // 21. Wilkinson W+ with symmetric HDR grading
+    reg.register_family(
+        {"wilkinson_hdr",
+         "Wilkinson W+ with symmetric HDR grading D*W*D (entries span "
+         "1e-9..1e+9): nearly paired eigenvalues on top of an extreme value "
+         "range, symmetry preserved, no closed-form spectrum",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           int w = (p % 2 == 1) ? p : p - 1;
+           int half = (w - 1) / 2;
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < w; ++i) {
+             A(i, i) = std::abs(static_cast<double>(half - i));
+             if (i + 1 < w) {
+               A(i, i + 1) = 1.0;
+               A(i + 1, i) = 1.0;
+             }
+           }
+           apply_hdr_sym_grading(A, -9, 9);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 22. Rosser with symmetric HDR grading
+    reg.register_family(
+        {"rosser_hdr",
+         "Rosser 8x8 block with symmetric HDR grading D*R*D (entries span "
+         "1e-9..1e+9): the exact zero sigma (rank deficiency) and the "
+         "nearly-multiple values survive, the radical ground truth does not",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           static const int kRosser[8][8] = {
+               {611, 196, -192, 407, -8, -52, -49, 29},
+               {196, 899, 113, -192, -71, -43, -8, -44},
+               {-192, 113, 899, 196, 61, 49, 8, 52},
+               {407, -192, 196, 611, 8, 44, 59, -23},
+               {-8, -71, 61, 8, 411, -599, 208, 208},
+               {-52, -43, 49, 44, -599, 411, 208, 208},
+               {-49, -8, 8, 59, 208, 208, 99, -911},
+               {29, -44, 52, -23, 208, 208, -911, 99}};
+           int q = std::min(p, 8);
+           for (int i = 0; i < q; ++i)
+             for (int j = 0; j < q; ++j) A(i, j) = kRosser[i][j];
+           const double amax = A.cwiseAbs().maxCoeff();
+           if (amax > 0.0) A /= amax;
+           for (int i = 0; i < q; ++i) {
+             const double t = (q > 1) ? static_cast<double>(i) / (q - 1) : 0.5;
+             const double d = std::pow(10.0, 0.5 * (-9.0 + 18.0 * t));
+             A.row(i) *= d;
+             A.col(i) *= d;
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 23. Frank with row HDR grading
+    reg.register_family(
+        {"frank_hdr",
+         "Frank matrix with HDR row grading (entries span 1e-9..1e+9): "
+         "reciprocal eigenvalue pairs stacked on an extreme value range; "
+         "the subdiagonal now decays over 18 orders of magnitude",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             for (int j = 0; j < p; ++j) {
+               if (i <= j + 1) A(i, j) = static_cast<double>(p - std::max(i, j));
+             }
+           }
+           apply_hdr_row_grading(A, -9, 9);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 24. Lotkin with row HDR grading
+    reg.register_family(
+        {"lotkin_hdr",
+         "Lotkin matrix with HDR row grading (entries span 1e-9..1e+9): the "
+         "all-ones first row sits at the 1e-9 end, the Hilbert tail is "
+         "scaled up to 1e+9",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int j = 0; j < n; ++j) A(0, j) = 1.0;
+           for (int i = 1; i < m; ++i)
+             for (int j = 0; j < n; ++j)
+               A(i, j) = 1.0 / (static_cast<double>(i + j) + 1.0);
+           apply_hdr_row_grading(A, -9, 9);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 25. Vandermonde with row HDR grading
+    reg.register_family(
+        {"vandermonde_hdr",
+         "Vandermonde with log-spaced nodes, column-normalized, then HDR "
+         "row graded (entries span 1e-9..1e+9): superexponential "
+         "conditioning on top of an extreme value range",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double q = 1.6 + 0.8 * frac;
+           double logq = std::log(q);
+           Eigen::MatrixXd A(m, n);
+           for (int j = 0; j < n; ++j) {
+             double x = (n > 1)
+                            ? std::exp(-logq * static_cast<double>(n - 1 - j) /
+                                       static_cast<double>(n - 1))
+                            : 1.0;
+             for (int i = 0; i < m; ++i) A(i, j) = std::pow(x, i);
+             double nrm = A.col(j).norm();
+             if (nrm > 0.0) A.col(j) /= nrm;
+           }
+           apply_hdr_row_grading(A, -9, 9);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 26. Demmel with HDR spectrum 
+    reg.register_family(
+        {"demmel_hdr",
+         "Demmel HDR: singular values sigma_i = 1e9 * eps^i (eps in [0.3, "
+         "0.7]) with Haar U, V: one spectrum from 1e+9 down below 1e-250, "
+         "super large and super small values together",
+         true,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double eps = 0.3 + 0.4 * frac;
+           Eigen::VectorXd S(p);
+           for (int i = 0; i < p; ++i) S(i) = 1e9 * std::pow(eps, i);
+           return build_from_spectrum(m, n, S, seed);
+         }});
+
+    // 27. Grcar with row HDR grading
+    reg.register_family(
+        {"grcar_hdr",
+         "Grcar banded Toeplitz with HDR row grading (entries span "
+         "1e-9..1e+9): non-normal eigenvalue sensitivity combined with "
+         "extreme row scaling",
+         false,
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < m; ++i) {
+             for (int j = 0; j < n; ++j) {
+               int di = i - j;
+               if (di >= 1 && di <= 3) A(i, j) = -1.0;
+               else if (di >= -3 && di <= 0) A(i, j) = 1.0;
+             }
+           }
+           apply_hdr_row_grading(A, -9, 9);
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 28. Gu-Eisenstat style bidiagonal with row HDR grading
+    reg.register_family(
+        {"gu_eisenstat_hdr",
+         "Bidiagonal unit-ratio with HDR row grading: A(i,i) = "
+         "10^(18i/(p-1)-9), A(i,i+1) = eps*A(i,i) (eps in [1e-14, 1e-7]): "
+         "local dense sigma clusters spread over an 18-order entry range",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double eps = 1e-14 * std::pow(10.0, 7.0 * frac);
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             double t = (p > 1) ? static_cast<double>(i) / (p - 1) : 0.5;
+             double g = std::pow(10.0, -9.0 + 18.0 * t);
+             A(i, i) = g;
+             if (i + 1 < n) A(i, i + 1) = g * eps;
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
+         }});
+
+    // 29. Demmel-Kahan with descending HDR gradin
+    reg.register_family(
+        {"demmel_kahan_hdr",
+         "Demmel-Kahan bidiagonal with descending HDR grading A(i,i) = "
+         "10^(9-18i/(p-1)) * q^i (q in [0.05, 0.45]): entries from 1e+9 "
+         "down through the double range to full underflow",
+         false,
+         [](int m, int n, int trial, int total, uint64_t seed) {
+           int p = std::min(m, n);
+           double frac =
+               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
+           double q = 0.05 + 0.40 * frac;
+           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
+           for (int i = 0; i < p; ++i) {
+             double t = (p > 1) ? static_cast<double>(i) / (p - 1) : 0.5;
+             double g = std::pow(10.0, 9.0 - 18.0 * t);
+             A(i, i) = g * std::pow(q, i);
+             if (i + 1 < n) A(i, i + 1) = g * std::pow(q, i + 1);
+           }
+           MatrixInstance inst;
+           inst.A = std::move(A);
+           inst.has_ground_truth = false;
+           inst.seed = seed;
+           inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+           return inst;
          }});
 
     return reg;
