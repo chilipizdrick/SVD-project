@@ -108,6 +108,7 @@ set(HEADER_FILES
     src/lib/polar_decomposition/polar_enums.h
     src/lib/polar_decomposition/halley.h
     src/lib/polar_decomposition/halley.cpp
+    src/lib/polar_decomposition/hspolar.h
     src/lib/polar_decomposition/newton.h
     src/lib/polar_decomposition/newton.hpp
     src/lib/polar_decomposition/newton_acceleration.h

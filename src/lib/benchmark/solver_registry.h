@@ -112,7 +112,8 @@ class SolverRegistry {
     SolverRegistry reg;
 
     // ------------------------------------------------------------------------
-    // Polar-decomposition SVD strategies (Halley, Newton, Newton-Accelerated)
+    // Polar-decomposition SVD strategies
+    // (Halley, Newton, Newton-Accelerated, Haghani)
     // ------------------------------------------------------------------------
     auto register_polar_family =
         [&]<SVD_Project::PolarAlgorithm PolarAlg>(
@@ -138,6 +139,10 @@ class SolverRegistry {
               "tridiag_dc", ConcurrencyModel::LapackDiag,
               "Householder tridiagonal D&C (LAPACK dsyevd)");
           register_one.template operator()<
+              SVD_Project::DiagonalizationAlgorithm::SelfAdjointEigen>(
+              "self_adjoint_eigen", ConcurrencyModel::Serial,
+              "Eigen::SelfAdjointEigenSolver on H");
+          register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::TwoSidedJacobi>(
               "two_sided_jacobi", ConcurrencyModel::Serial,
               "classical two-sided cyclic Jacobi on H");
@@ -158,6 +163,8 @@ class SolverRegistry {
     register_polar_family.template operator()<
         SVD_Project::PolarAlgorithm::NewtonAccelerated>(
         "newton_accel", "Newton accelerated");
+    register_polar_family.template operator()<
+        SVD_Project::PolarAlgorithm::Haghani>("haghani", "Haghani (HSPolar)");
 
     // ------------------------------------------------------------------------
     // Non-Polar Baselines (diagonalizer = "none")

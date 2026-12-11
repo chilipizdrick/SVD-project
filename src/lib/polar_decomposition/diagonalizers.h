@@ -46,6 +46,10 @@ struct SymmetricDiagonalizer {
   static void tridiag_dc_evd(const MatrixDynamic& H,
                              VectorDynamic& singularValues, MatrixDynamic& V);
 
+  /// Method 5: Eigen::SelfAdjointEigenSolver on H.
+  static void self_adjoint_evd(const MatrixDynamic& H,
+                               VectorDynamic& singularValues, MatrixDynamic& V);
+
  private:
   static void qdwh_eig_step(const MatrixDynamic& H_sub, VectorDynamic& lambdas,
                             MatrixDynamic& V_sub);

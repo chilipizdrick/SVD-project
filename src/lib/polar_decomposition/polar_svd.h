@@ -159,6 +159,30 @@ template <typename _MatrixType,
 using Newton_Polar_SVD_Acceleration =
     Polar_SVD<_MatrixType, PolarAlgorithm::NewtonAccelerated, _DiagMethod>;
 
+// Convenience Haghani polar SVD aliases
+using HaghaniDiagonalizer = DiagonalizationAlgorithm;
+
+template <typename _MatrixType,
+          DiagonalizationAlgorithm _DiagMethod =
+              DiagonalizationAlgorithm::TridiagDC>
+using Haghani_SVD =
+    Polar_SVD<_MatrixType, PolarAlgorithm::Haghani, _DiagMethod>;
+
+template <typename _MatrixType>
+using Haghani_SVD_TridiagDC =
+    Polar_SVD<_MatrixType, PolarAlgorithm::Haghani,
+              DiagonalizationAlgorithm::TridiagDC>;
+
+template <typename _MatrixType>
+using Haghani_SVD_SelfAdjoint =
+    Polar_SVD<_MatrixType, PolarAlgorithm::Haghani,
+              DiagonalizationAlgorithm::SelfAdjointEigen>;
+
+template <typename _MatrixType>
+using Haghani_SVD_Jacobi =
+    Polar_SVD<_MatrixType, PolarAlgorithm::Haghani,
+              DiagonalizationAlgorithm::TwoSidedJacobi>;
+
 }  // namespace SVD_Project
 
 #include "polar_svd.cpp"

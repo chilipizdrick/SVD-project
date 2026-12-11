@@ -109,6 +109,47 @@ inline MatrixInstance build_from_spectrum(int m, int n,
   return inst;
 }
 
+inline MatrixInstance build_graded_spiked_instance(
+    int m, int n, const std::vector<int>& block_cols, Eigen::VectorXd S,
+    uint64_t seed) {
+  int p = std::min(m, n);
+  std::mt19937_64 rng(seed);
+
+  // Block-orthogonal U_graded (m x p) so each cluster's rows live at its own
+  // scale without O(eps * sigma_max) entry contamination, then randomly
+  // permute rows (orthogonal) and apply dense Haar V^T.
+  Eigen::MatrixXd U_blocks = Eigen::MatrixXd::Zero(m, p);
+  int row_off = 0;
+  int col_off = 0;
+  for (size_t b = 0; b < block_cols.size(); ++b) {
+    int c_sz = block_cols[b];
+    int r_sz = c_sz + (b + 1 == block_cols.size() ? (m - p) : 0);
+    Eigen::MatrixXd Qb = generate_orthogonal_matrix(r_sz, rng);
+    U_blocks.block(row_off, col_off, r_sz, c_sz) = Qb.leftCols(c_sz);
+    row_off += r_sz;
+    col_off += c_sz;
+  }
+
+  std::vector<int> perm(m);
+  std::iota(perm.begin(), perm.end(), 0);
+  std::shuffle(perm.begin(), perm.end(), rng);
+  Eigen::MatrixXd U_perm(m, p);
+  for (int i = 0; i < m; ++i) U_perm.row(i) = U_blocks.row(perm[i]);
+
+  Eigen::MatrixXd V = generate_orthogonal_matrix(n, rng);
+
+  MatrixInstance inst;
+  inst.A = U_perm * S.asDiagonal() * V.leftCols(p).transpose();
+  // Do not clamp entries to 1e-16: graded small-cluster rows are legitimately
+  // O(1e-6) and preserve exact relative precision.
+  std::sort(S.data(), S.data() + p, std::greater<double>());
+  inst.S_true = std::move(S);
+  inst.has_ground_truth = true;
+  inst.seed = seed;
+  inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, true);
+  return inst;
+}
+
 struct MatrixFamilyEntry {
   std::string name;
   std::string description;
@@ -859,6 +900,87 @@ class MatrixRegistry {
            inst.seed = seed;
            inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
            return inst;
+         }});
+
+    // 12. Spiked Equal Clusters (graded block-orthogonal U + dominant 1e10 spike
+    //     + 4 large exact-multiplicity plateaus in 2 near-touching pairs, cond ~ 1e15)
+    reg.register_family(
+        {"spiked_clusters",
+         "Graded spiked clusters: 1e10 spike + twin exact plateaus {1+1e-12, 1} & {1e-5(1+1e-8), 1e-5} (cond=1e15)",
+         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           Eigen::VectorXd S(p);
+           if (p > 0) {
+             S(0) = 1e10;
+           }
+           const std::vector<double> plateaus = {
+               1.0 + 1e-12, 1.0, 1e-5 * (1.0 + 1e-8), 1e-5};
+           int rem = std::max(0, p - 1);
+           int K = static_cast<int>(plateaus.size());
+
+           std::vector<int> block_cols;
+           if (p > 0) block_cols.push_back(1);
+           int cur = 1;
+           for (int k = 0; k < K && cur < p; ++k) {
+             int n_k = rem / K + (k < (rem % K) ? 1 : 0);
+             if (n_k > 0) {
+               block_cols.push_back(n_k);
+               for (int j = 0; j < n_k && cur < p; ++j) {
+                 S(cur++) = plateaus[k];
+               }
+             }
+           }
+           return build_graded_spiked_instance(m, n, block_cols, std::move(S),
+                                               seed);
+         }});
+
+    // 13. Spiked Noisy Clusters (graded block-orthogonal U + jittered ~1e10 spike
+    //     + 4 large tight noisy clusters with randomized centers & intra-cluster noise)
+    reg.register_family(
+        {"spiked_clusters_noisy",
+         "Graded spiked noisy clusters: ~1e10 spike + 4 randomized tight noisy clusters around {1, 1e-5} (cond~1e15)",
+         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+           int p = std::min(m, n);
+           std::mt19937_64 s_rng(splitmix64(seed ^ 0x9e3779b97f4a7c15ULL));
+           std::uniform_real_distribution<double> scale_dist(0.8, 1.2);
+           std::uniform_real_distribution<double> log_gap_hi(-12.5, -11.5);
+           std::uniform_real_distribution<double> log_gap_lo(-8.5, -7.5);
+           std::uniform_real_distribution<double> unit_noise(-1.0, 1.0);
+
+           Eigen::VectorXd S(p);
+           double spike = 1e10 * scale_dist(s_rng);
+           if (p > 0) {
+             S(0) = spike;
+           }
+
+           double c_hi = scale_dist(s_rng);
+           double gap_hi = std::pow(10.0, log_gap_hi(s_rng));
+           // Keep lower cluster safely above 1e-15 * spike so all values count in delta/eta
+           double c_lo = std::max(1.2e-15 * spike, 1e-5 * scale_dist(s_rng));
+           double gap_lo = std::pow(10.0, log_gap_lo(s_rng));
+
+           const std::vector<double> centers = {
+               c_hi * (1.0 + gap_hi), c_hi, c_lo * (1.0 + gap_lo), c_lo};
+           const std::vector<double> rel_noise = {1e-13, 1e-13, 1e-9, 1e-9};
+
+           int rem = std::max(0, p - 1);
+           int K = static_cast<int>(centers.size());
+
+           std::vector<int> block_cols;
+           if (p > 0) block_cols.push_back(1);
+           int cur = 1;
+           for (int k = 0; k < K && cur < p; ++k) {
+             int n_k = rem / K + (k < (rem % K) ? 1 : 0);
+             if (n_k > 0) {
+               block_cols.push_back(n_k);
+               for (int j = 0; j < n_k && cur < p; ++j) {
+                 double jitter = 1.0 + rel_noise[k] * unit_noise(s_rng);
+                 S(cur++) = centers[k] * jitter;
+               }
+             }
+           }
+           return build_graded_spiked_instance(m, n, block_cols, std::move(S),
+                                               seed);
          }});
 
     return reg;

@@ -404,6 +404,29 @@ void SymmetricDiagonalizer<_MatrixType>::tridiag_dc_evd(
 }
 
 // ============================================================================
+// Method 5: Eigen::SelfAdjointEigenSolver on H
+// ============================================================================
+template <typename _MatrixType>
+void SymmetricDiagonalizer<_MatrixType>::self_adjoint_evd(
+    const MatrixDynamic& H, VectorDynamic& singularValues, MatrixDynamic& V) {
+  Index n = H.rows();
+  if (n == 0) {
+    singularValues.resize(0);
+    V.resize(0, 0);
+    return;
+  }
+
+  Eigen::SelfAdjointEigenSolver<MatrixDynamic> es(H);
+  singularValues.resize(n);
+  V.resize(n, n);
+  for (Index i = 0; i < n; ++i) {
+    RealScalar val = es.eigenvalues()(n - 1 - i);
+    singularValues(i) = (val > RealScalar(0)) ? val : RealScalar(0);
+    V.col(i) = es.eigenvectors().col(n - 1 - i);
+  }
+}
+
+// ============================================================================
 // Dispatcher
 // ============================================================================
 template <typename _MatrixType>
@@ -419,6 +442,9 @@ void SymmetricDiagonalizer<_MatrixType>::diagonalize(
       break;
     case DiagonalizationAlgorithm::TridiagDC:
       tridiag_dc_evd(H, singularValues, V);
+      break;
+    case DiagonalizationAlgorithm::SelfAdjointEigen:
+      self_adjoint_evd(H, singularValues, V);
       break;
     case DiagonalizationAlgorithm::TwoSidedJacobi:
     default:

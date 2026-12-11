@@ -4,6 +4,7 @@
 #include <ostream>
 
 #include "halley.h"
+#include "hspolar.h"
 #include "newton.h"
 #include "newton_acceleration.h"
 #include "polar_enums.h"
@@ -71,6 +72,12 @@ struct PolarDecomposition {
               return np.compute(sqA);
             });
         break;
+      case PolarAlgorithm::Haghani: {
+        auto res = haghani::hspolar(A, /*scaling=*/true);
+        Q = std::move(res.Q);
+        H = std::move(res.H);
+        break;
+      }
       case PolarAlgorithm::Halley:
       default:
         HalleyPolar<_MatrixType>::compute(A, Q, H, os);
