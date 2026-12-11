@@ -97,25 +97,6 @@ inline void evaluate_svd_metrics(const MatrixInstance& inst,
   rec.status = RunStatus::Ok;
   rec.metrics.sigma_max = (p > 0) ? S_calc.head(p).maxCoeff() : 0.0;
   rec.metrics.sigma_min = (p > 0) ? S_calc.head(p).minCoeff() : 0.0;
-  rec.metrics.kappa =
-      (rec.metrics.sigma_min > 0.0)
-          ? (rec.metrics.sigma_max / rec.metrics.sigma_min)
-          : std::numeric_limits<double>::quiet_NaN();
-
-  if (m_rows == n_cols) {
-    double log_sum = 0.0;
-    bool all_pos = true;
-    for (int i = 0; i < p; ++i) {
-      if (S_calc(i) > 0.0) {
-        log_sum += std::log(S_calc(i));
-      } else {
-        all_pos = false;
-        break;
-      }
-    }
-    rec.metrics.log_det =
-        all_pos ? log_sum : std::numeric_limits<double>::quiet_NaN();
-  }
 
   // 1. Orthonormality of U (thin U columns)
   Eigen::MatrixXd UtU = U.leftCols(p).transpose() * U.leftCols(p);
@@ -139,33 +120,13 @@ inline void evaluate_svd_metrics(const MatrixInstance& inst,
   }
   rec.metrics.omega_V = max_wV;
 
-  // 3. Residuals: f_j = A * v_j - s_j * u_j, g_j = A^T * u_j - s_j * v_j
-  double M = A.cwiseAbs().maxCoeff();
-  if (M == 0.0) M = 1.0;
-  double sum_sq = 0.0;
-  double max_rel_res = 0.0;
-  double sig_cutoff = std::max(1e-15 * rec.metrics.sigma_max, 1e-100);
-
-  for (int j = 0; j < p; ++j) {
-    Eigen::VectorXd fj = A * V.col(j) - S_calc(j) * U.col(j);
-    Eigen::VectorXd gj = A.transpose() * U.col(j) - S_calc(j) * V.col(j);
-    double norm_sq = fj.squaredNorm() + gj.squaredNorm();
-    sum_sq += norm_sq;
-    if (S_calc(j) > sig_cutoff) {
-      double rel = std::sqrt(norm_sq) / S_calc(j);
-      if (rel > max_rel_res) max_rel_res = rel;
-    }
-  }
-  rec.metrics.r = std::sqrt(sum_sq) / M;
-  rec.metrics.eta = max_rel_res;
-
-  // 4. Backward reconstruction error rho = ||A - U_p * S * V_p^T||_F / ||A||_F
+  // 3. Backward reconstruction error rho = ||A - U_p * S * V_p^T||_F / ||A||_F
   Eigen::MatrixXd A_rec =
       U.leftCols(p) * S_calc.head(p).asDiagonal() * V.leftCols(p).transpose();
   double norm_A = A.norm();
   rec.metrics.rho = (norm_A > 0.0) ? (A - A_rec).norm() / norm_A : 0.0;
 
-  // 5. Forward singular value errors against ground truth (if available)
+  // 4. Forward singular value errors against ground truth (if available)
   if (rec.has_ground_truth) {
     Eigen::VectorXd s_sorted = S_calc.head(p);
     std::sort(s_sorted.data(), s_sorted.data() + p, std::greater<double>());

@@ -131,7 +131,7 @@ struct MetricInfo {
   std::string label;
   std::string unit;
   bool lower_is_better{true};
-  bool directional{true};  // false for neutral descriptors like cond_num
+  bool directional{true};  // false for neutral descriptors like sigma_min, sigma_max
 };
 
 inline const std::vector<MetricInfo>& all_metrics_info() {
@@ -139,13 +139,9 @@ inline const std::vector<MetricInfo>& all_metrics_info() {
       {"time_ms", "Time (ms)", "ms", true, true},
       {"omega_U", "omega_U", "", true, true},
       {"omega_V", "omega_V", "", true, true},
-      {"r", "r", "", true, true},
-      {"eta", "eta", "", true, true},
       {"rho", "rho", "", true, true},
-      {"kappa", "kappa", "", true, false},
       {"delta", "delta", "", true, true},
       {"Delta", "Delta", "", true, true},
-      {"log_det", "log_det", "", true, false},
       {"sigma_min", "sigma_min", "", true, false},
       {"sigma_max", "sigma_max", "", true, false},
   };
@@ -153,10 +149,7 @@ inline const std::vector<MetricInfo>& all_metrics_info() {
 }
 
 inline std::string canonical_metric_key(const std::string& key) {
-  if (key == "resid_r") return "r";
-  if (key == "rel_eta") return "eta";
   if (key == "recon_rho") return "rho";
-  if (key == "cond_num") return "kappa";
   if (key == "rel_err_s") return "delta";
   if (key == "abs_err_s") return "Delta";
   return key;
@@ -174,13 +167,9 @@ struct MetricValues {
   double time_ms{std::numeric_limits<double>::quiet_NaN()};
   double omega_U{std::numeric_limits<double>::quiet_NaN()};
   double omega_V{std::numeric_limits<double>::quiet_NaN()};
-  double r{std::numeric_limits<double>::quiet_NaN()};
-  double eta{std::numeric_limits<double>::quiet_NaN()};
   double rho{std::numeric_limits<double>::quiet_NaN()};
-  double kappa{std::numeric_limits<double>::quiet_NaN()};
   double delta{std::numeric_limits<double>::quiet_NaN()};
   double Delta{std::numeric_limits<double>::quiet_NaN()};
-  double log_det{std::numeric_limits<double>::quiet_NaN()};
   double sigma_min{std::numeric_limits<double>::quiet_NaN()};
   double sigma_max{std::numeric_limits<double>::quiet_NaN()};
 
@@ -189,13 +178,9 @@ struct MetricValues {
     if (key == "time_ms") return time_ms;
     if (key == "omega_U") return omega_U;
     if (key == "omega_V") return omega_V;
-    if (key == "r") return r;
-    if (key == "eta") return eta;
     if (key == "rho") return rho;
-    if (key == "kappa") return kappa;
     if (key == "delta") return delta;
     if (key == "Delta") return Delta;
-    if (key == "log_det") return log_det;
     if (key == "sigma_min") return sigma_min;
     if (key == "sigma_max") return sigma_max;
     return std::numeric_limits<double>::quiet_NaN();
@@ -206,13 +191,9 @@ struct MetricValues {
     if (key == "time_ms") time_ms = val;
     else if (key == "omega_U") omega_U = val;
     else if (key == "omega_V") omega_V = val;
-    else if (key == "r") r = val;
-    else if (key == "eta") eta = val;
     else if (key == "rho") rho = val;
-    else if (key == "kappa") kappa = val;
     else if (key == "delta") delta = val;
     else if (key == "Delta") Delta = val;
-    else if (key == "log_det") log_det = val;
     else if (key == "sigma_min") sigma_min = val;
     else if (key == "sigma_max") sigma_max = val;
   }

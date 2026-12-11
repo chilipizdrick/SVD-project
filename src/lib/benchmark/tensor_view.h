@@ -43,7 +43,7 @@ struct SliceOptions {
   TrialMode trial_mode{TrialMode::Mean};
   int exact_trial{0};
   bool broadcast_baselines{false};
-  std::string format{"ascii"};  // ascii | md | csv | typst
+  std::string format{"ascii"};  // ascii | csv
   QueryExprPtr filter;
 };
 
@@ -278,27 +278,6 @@ inline std::string format_metric_value(const std::string& metric, double v) {
   return oss.str();
 }
 
-inline std::string latex_escape(const std::string& s) {
-  std::string out;
-  out.reserve(s.size() + 8);
-  for (char c : s) {
-    switch (c) {
-      case '\\': out += "\\textbackslash{}"; break;
-      case '_': out += "\\_"; break;
-      case '%': out += "\\%"; break;
-      case '&': out += "\\&"; break;
-      case '#': out += "\\#"; break;
-      case '$': out += "\\$"; break;
-      case '{': out += "\\{"; break;
-      case '}': out += "\\}"; break;
-      case '~': out += "\\textasciitilde{}"; break;
-      case '^': out += "\\textasciicircum{}"; break;
-      default: out.push_back(c); break;
-    }
-  }
-  return out;
-}
-
 inline void render_tables(std::ostream& out,
                           const std::vector<SliceTable2D>& tables,
                           const SliceOptions& opt) {
@@ -324,62 +303,6 @@ inline void render_tables(std::ostream& out,
         out << "\n";
       }
       out << "\n";
-    } else if (opt.format == "md") {
-      out << "### " << tbl.title << "\n\n";
-      out << "| " << opt.row_axis;
-      for (const auto& c : tbl.cols) out << " | " << c;
-      out << " |\n| :---";
-      for (size_t c = 0; c < tbl.cols.size(); ++c) out << " | ---:";
-      out << " |\n";
-      for (size_t r = 0; r < tbl.rows.size(); ++r) {
-        out << "| " << tbl.rows[r];
-        for (size_t c = 0; c < tbl.cols.size(); ++c) {
-          const auto& cs = tbl.cells[r][c];
-          std::string s = format_metric_value(cell_metric(tbl, r, c), cs.value);
-          if (cs.rank == 1) s = "**" + s + "**";
-          out << " | " << s;
-        }
-        out << " |\n";
-      }
-      out << "\n";
-    } else if (opt.format == "typst") {
-      out << "// " << tbl.title << "\n";
-      out << "#table(\n  columns: " << (tbl.cols.size() + 1) << ",\n  table.header([*"
-          << opt.row_axis << "*]";
-      for (const auto& c : tbl.cols) out << ", [*" << c << "*]";
-      out << "),\n";
-      for (size_t r = 0; r < tbl.rows.size(); ++r) {
-        out << "  [" << tbl.rows[r] << "]";
-        for (size_t c = 0; c < tbl.cols.size(); ++c) {
-          const auto& cs = tbl.cells[r][c];
-          std::string s = format_metric_value(cell_metric(tbl, r, c), cs.value);
-          if (cs.rank == 1) out << ", [*" << s << "*]";
-          else out << ", [" << s << "]";
-        }
-        out << ",\n";
-      }
-      out << ")\n\n";
-    } else if (opt.format == "latex" || opt.format == "tex") {
-      out << "% " << tbl.title << "\n";
-      out << "\\begin{table}[htbp]\n\\centering\n";
-      out << "\\caption{" << latex_escape(tbl.title) << "}\n";
-      out << "\\begin{tabular}{l";
-      for (size_t c = 0; c < tbl.cols.size(); ++c) out << " r";
-      out << "}\n\\toprule\n";
-      out << "\\textbf{" << latex_escape(opt.row_axis) << "}";
-      for (const auto& c : tbl.cols) out << " & \\textbf{" << latex_escape(c) << "}";
-      out << " \\\\\n\\midrule\n";
-      for (size_t r = 0; r < tbl.rows.size(); ++r) {
-        out << latex_escape(tbl.rows[r]);
-        for (size_t c = 0; c < tbl.cols.size(); ++c) {
-          const auto& cs = tbl.cells[r][c];
-          std::string s = format_metric_value(cell_metric(tbl, r, c), cs.value);
-          if (cs.rank == 1) out << " & \\textbf{" << latex_escape(s) << "}";
-          else out << " & " << latex_escape(s);
-        }
-        out << " \\\\\n";
-      }
-      out << "\\bottomrule\n\\end{tabular}\n\\end{table}\n\n";
     } else {
       // Pretty ASCII
       std::vector<size_t> widths(tbl.cols.size() + 1, 10);
@@ -417,183 +340,6 @@ inline void render_tables(std::ostream& out,
       out << "  * = best in group\n";
     }
   }
-}
-
-// ============================================================================
-// Algorithm Ranking & Best-Cell Discovery (Deduplicated — Never Double-Counts)
-// ============================================================================
-struct SolverRankRow {
-  std::string solver_key;
-  ConcurrencyModel concurrency{ConcurrencyModel::Serial};
-  int problems_evaluated{0};
-  int wins{0};
-  double mean_rank{0.0};
-  double geomean_ratio{1.0};
-  double best_val{std::numeric_limits<double>::infinity()};
-  double worst_val{-std::numeric_limits<double>::infinity()};
-};
-
-struct RankingReport {
-  std::string metric;
-  bool has_best{false};
-  BenchmarkRecord best_record;
-  bool has_worst{false};
-  BenchmarkRecord worst_record;
-  std::vector<SolverRankRow> leaderboard;
-};
-
-inline RankingReport compute_ranking(
-    const std::vector<BenchmarkRecord>& records_in, const std::string& metric,
-    const QueryExprPtr& filter, const std::string& sort_by = "mean_rank") {
-  auto filtered = filter_records(records_in, filter);
-  RankingReport rep;
-  rep.metric = metric;
-
-  // 1. Absolute best & worst individual records
-  double best_v = std::numeric_limits<double>::infinity();
-  double worst_v = -std::numeric_limits<double>::infinity();
-
-  // Group by problem = (matrix_kind, size) -> solver_key -> mean across trials
-  struct SolverAccum {
-    std::vector<double> vals;
-    ConcurrencyModel cm{ConcurrencyModel::Serial};
-  };
-  std::map<std::string, std::map<std::string, SolverAccum>> by_problem;
-
-  for (const auto& r : filtered) {
-    if (r.status != RunStatus::Ok) continue;
-    double v = r.metrics.get(metric);
-    if (!std::isfinite(v)) continue;
-    if (v < best_v) {
-      best_v = v;
-      rep.best_record = r;
-      rep.has_best = true;
-    }
-    if (v > worst_v) {
-      worst_v = v;
-      rep.worst_record = r;
-      rep.has_worst = true;
-    }
-    auto& acc = by_problem[r.coord.problem_key()][r.coord.solver_key()];
-    acc.vals.push_back(v);
-    acc.cm = r.concurrency;
-  }
-
-  // 2. Per-problem fair ranking
-  struct Totals {
-    ConcurrencyModel cm{ConcurrencyModel::Serial};
-    int problems{0};
-    int wins{0};
-    double rank_sum{0.0};
-    double log_ratio_sum{0.0};
-    int ratio_count{0};
-    double best{std::numeric_limits<double>::infinity()};
-    double worst{-std::numeric_limits<double>::infinity()};
-  };
-  std::map<std::string, Totals> totals;
-
-  for (const auto& [prob, solver_map] : by_problem) {
-    std::vector<std::pair<double, std::string>> ranked;
-    for (const auto& [skey, acc] : solver_map) {
-      double m = aggregate_trials(acc.vals, TrialMode::Mean);
-      if (std::isfinite(m)) {
-        ranked.emplace_back(m, skey);
-        auto& tot = totals[skey];
-        tot.cm = acc.cm;
-        if (m < tot.best) tot.best = m;
-        if (m > tot.worst) tot.worst = m;
-      }
-    }
-    if (ranked.empty()) continue;
-    std::sort(ranked.begin(), ranked.end());
-    double best_in_prob = std::max(ranked.front().first, 1e-30);
-    for (size_t i = 0; i < ranked.size(); ++i) {
-      auto& tot = totals[ranked[i].second];
-      tot.problems += 1;
-      tot.rank_sum += static_cast<double>(i + 1);
-      if (i == 0) tot.wins += 1;
-      if (ranked[i].first >= 0.0) {
-        double ratio = std::max(ranked[i].first, 1e-30) / best_in_prob;
-        tot.log_ratio_sum += std::log(std::max(1.0, ratio));
-        tot.ratio_count += 1;
-      }
-    }
-  }
-
-  for (const auto& [skey, tot] : totals) {
-    SolverRankRow row;
-    row.solver_key = skey;
-    row.concurrency = tot.cm;
-    row.problems_evaluated = tot.problems;
-    row.wins = tot.wins;
-    row.mean_rank =
-        tot.problems > 0 ? tot.rank_sum / static_cast<double>(tot.problems) : 0.0;
-    row.geomean_ratio =
-        tot.ratio_count > 0
-            ? std::exp(tot.log_ratio_sum / static_cast<double>(tot.ratio_count))
-            : 1.0;
-    row.best_val = tot.best;
-    row.worst_val = tot.worst;
-    rep.leaderboard.push_back(std::move(row));
-  }
-
-  std::sort(rep.leaderboard.begin(), rep.leaderboard.end(),
-            [&](const SolverRankRow& a, const SolverRankRow& b) {
-              if (sort_by == "wins") {
-                if (a.wins != b.wins) return a.wins > b.wins;
-                return a.mean_rank < b.mean_rank;
-              }
-              if (sort_by == "geomean") return a.geomean_ratio < b.geomean_ratio;
-              if (sort_by == "best") return a.best_val < b.best_val;
-              if (sort_by == "worst") return a.worst_val < b.worst_val;
-              if (std::abs(a.mean_rank - b.mean_rank) > 1e-9)
-                return a.mean_rank < b.mean_rank;
-              return a.geomean_ratio < b.geomean_ratio;
-            });
-
-  return rep;
-}
-
-inline void print_ranking_report(std::ostream& out, const RankingReport& rep) {
-  out << "\n========================================================================================================\n";
-  out << "  ALGORITHM RANKING & EXTREMUM REPORT | Metric: " << rep.metric << "\n";
-  out << "========================================================================================================\n";
-  if (rep.has_best) {
-    out << "  [ABSOLUTE BEST]  "
-        << format_metric_value(rep.metric, rep.best_record.metrics.get(rep.metric))
-        << "  | " << rep.best_record.coord.solver_key() << " on "
-        << rep.best_record.coord.problem_key()
-        << " (trial=" << rep.best_record.coord.trial << ", "
-        << to_string(rep.best_record.concurrency) << ")\n";
-  }
-  if (rep.has_worst) {
-    out << "  [ABSOLUTE WORST] "
-        << format_metric_value(rep.metric,
-                               rep.worst_record.metrics.get(rep.metric))
-        << "  | " << rep.worst_record.coord.solver_key() << " on "
-        << rep.worst_record.coord.problem_key()
-        << " (trial=" << rep.worst_record.coord.trial << ", "
-        << to_string(rep.worst_record.concurrency) << ")\n";
-  }
-  out << "--------------------------------------------------------------------------------------------------------\n";
-  out << std::left << std::setw(6) << "Rank" << std::setw(28) << "solver (algo+diag)"
-      << std::setw(16) << "Concurrency" << std::right << std::setw(8)
-      << "Wins" << std::setw(11) << "MeanRank" << std::setw(12) << "GeoRatio"
-      << std::setw(13) << "Best" << std::setw(13) << "Worst" << "\n";
-  out << "--------------------------------------------------------------------------------------------------------\n";
-  for (size_t i = 0; i < rep.leaderboard.size(); ++i) {
-    const auto& row = rep.leaderboard[i];
-    out << std::left << std::setw(6) << ("#" + std::to_string(i + 1))
-        << std::setw(28) << row.solver_key << std::setw(16)
-        << to_string(row.concurrency) << std::right << std::setw(8)
-        << (std::to_string(row.wins) + "/" +
-            std::to_string(row.problems_evaluated))
-        << std::fixed << std::setprecision(2) << std::setw(11) << row.mean_rank
-        << std::setw(11) << row.geomean_ratio << "x" << std::setw(13)
-        << format_metric_value(rep.metric, row.best_val) << std::setw(13)
-        << format_metric_value(rep.metric, row.worst_val) << "\n";
-  }
-  out << "========================================================================================================\n";
 }
 
 }  // namespace SVD_Project::Benchmark

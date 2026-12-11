@@ -49,7 +49,6 @@ USAGE:
   svd_bench list [--json]
   svd_bench run  [OPTIONS]
   svd_bench view <file.jsonl> [file2.jsonl ...] [OPTIONS]
-  svd_bench rank <file.jsonl> [file2.jsonl ...] [OPTIONS]
 
 RUN OPTIONS:
   -q, --query <expr>         Boolean filter expression, e.g.:
@@ -74,12 +73,7 @@ VIEW OPTIONS:
   --tables <axis>            Optional 3rd axis for 3D multi-table slice (e.g. diagonalizer, problem)
   --trial-mode <mode>        mean | max | min | <trial_index> (default: mean)
   --broadcast-baselines      Duplicate diag=none baselines into each diagonalizer table
-  --format <fmt>             ascii | md | csv | typst | latex (default: ascii)
-
-RANK OPTIONS:
-  -q, --query <expr>         Filter loaded records before ranking
-  --metric <key>             Metric to rank by (default: r)
-  --sort <criterion>         mean_rank | wins | geomean | best | worst (default: mean_rank)
+  --format <fmt>             ascii | csv (default: ascii)
 )";
 }
 
@@ -266,42 +260,6 @@ int cmd_view(const std::vector<std::string>& args) {
   return 0;
 }
 
-int cmd_rank(const std::vector<std::string>& args) {
-  std::vector<std::string> files;
-  std::string metric = "r";
-  std::string sort_by = "mean_rank";
-  std::string qstr;
-
-  for (size_t i = 0; i < args.size(); ++i) {
-    const std::string& a = args[i];
-    auto need = [&](const std::string& flag) -> std::string {
-      if (i + 1 >= args.size())
-        throw std::invalid_argument("Missing value for " + flag);
-      return args[++i];
-    };
-    if (a == "-q" || a == "--query") {
-      qstr = need(a);
-    } else if (a == "--metric") {
-      metric = need(a);
-    } else if (a == "--sort") {
-      sort_by = to_lower_copy(need(a));
-    } else if (!a.empty() && a[0] == '-') {
-      throw std::invalid_argument("Unknown option for rank: " + a);
-    } else {
-      files.push_back(a);
-    }
-  }
-
-  if (files.empty()) {
-    throw std::invalid_argument("rank requires at least one .jsonl file");
-  }
-
-  auto records = load_jsonl_files(files);
-  auto rep = compute_ranking(records, metric, parse_query(qstr), sort_by);
-  print_ranking_report(std::cout, rep);
-  return 0;
-}
-
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -324,7 +282,6 @@ int main(int argc, char** argv) {
     }
     if (cmd == "run") return cmd_run(rest);
     if (cmd == "view") return cmd_view(rest);
-    if (cmd == "rank") return cmd_rank(rest);
     std::cerr << "Unknown subcommand: " << cmd << "\n";
     print_usage();
     return 1;

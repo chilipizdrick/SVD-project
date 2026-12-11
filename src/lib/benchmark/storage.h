@@ -157,13 +157,9 @@ inline std::string serialize_record_jsonl(const BenchmarkRecord& r) {
       << "\"time_ms\":" << json_double(r.metrics.time_ms) << ","
       << "\"omega_U\":" << json_double(r.metrics.omega_U) << ","
       << "\"omega_V\":" << json_double(r.metrics.omega_V) << ","
-      << "\"r\":" << json_double(r.metrics.r) << ","
-      << "\"eta\":" << json_double(r.metrics.eta) << ","
       << "\"rho\":" << json_double(r.metrics.rho) << ","
-      << "\"kappa\":" << json_double(r.metrics.kappa) << ","
       << "\"delta\":" << json_double(r.metrics.delta) << ","
       << "\"Delta\":" << json_double(r.metrics.Delta) << ","
-      << "\"log_det\":" << json_double(r.metrics.log_det) << ","
       << "\"sigma_min\":" << json_double(r.metrics.sigma_min) << ","
       << "\"sigma_max\":" << json_double(r.metrics.sigma_max)
       << "}}";
