@@ -55,6 +55,23 @@ inline void apply_hdr_row_grading(Eigen::MatrixXd& A, int lo_exp, int hi_exp) {
 }
 
 
+// Scale only the non-padded block. Mirror each rounded entry exactly.
+inline void grade_symmetric_block(Eigen::MatrixXd& A, int k, int lo, int hi) {
+  auto B = A.topLeftCorner(k, k);
+  const double peak = B.cwiseAbs().maxCoeff();
+  if (peak == 0.0) return;
+  Eigen::VectorXd d(k);
+  for (int i = 0; i < k; ++i) {
+    double t = k > 1 ? double(i) / (k - 1) : 0.5;
+    d(i) = std::pow(10.0, 0.5 * (lo + (hi - lo) * t));
+  }
+  for (int i = 0; i < k; ++i)
+    for (int j = 0; j <= i; ++j) {
+      B(i,j) = (B(i,j) / peak) * (d(i) * d(j));
+      B(j,i) = B(i,j);
+    }
+}
+
 inline void apply_hdr_sym_grading(Eigen::MatrixXd& A, int lo_exp, int hi_exp) {
   const double amax = A.cwiseAbs().maxCoeff();
   if (amax > 0.0) A /= amax;
@@ -86,6 +103,27 @@ inline Eigen::MatrixXd generate_orthogonal_matrix(int n, std::mt19937_64& rng) {
     }
   }
   return Q;
+}
+
+// Combine exponents before rounding to double.
+inline double scaled_power(double decades, double q, int i) {
+  return static_cast<double>(std::pow(10.0L, static_cast<long double>(decades)
+      + i * std::log10(static_cast<long double>(q))));
+}
+
+// Dense mixing can destroy tiny target values. Keep the Haar ensemble,
+// but never report its prescribed spectrum as a measured reference.
+inline MatrixInstance dense_demmel(int m, int n, const Eigen::VectorXd& S,
+                                   uint64_t seed) {
+  std::mt19937_64 rng(seed);
+  auto U = generate_orthogonal_matrix(m, rng);
+  auto V = generate_orthogonal_matrix(n, rng);
+  MatrixInstance inst;
+  inst.A = U.leftCols(S.size()) * S.asDiagonal() * V.leftCols(S.size()).transpose();
+  inst.has_ground_truth = false;
+  inst.seed = seed;
+  inst.matrix_hash = hash_matrix_instance(inst.A, inst.S_true, false);
+  return inst;
 }
 
 inline MatrixInstance build_from_spectrum(int m, int n,
@@ -182,6 +220,12 @@ class MatrixRegistry {
   }
 
   void register_family(MatrixFamilyEntry entry) {
+    auto generate = std::move(entry.generator);
+    entry.generator = [generate](int m, int n, int trial, int total, uint64_t seed) {
+      if (m <= 0 || n <= 0)
+        throw std::invalid_argument("Matrix dimensions must be positive");
+      return generate(m, n, trial, total, seed);
+    };
     index_[entry.name] = entries_.size();
     entries_.push_back(std::move(entry));
   }
@@ -458,7 +502,7 @@ class MatrixRegistry {
         {"rosser",
          "Rosser 8x8 integer symmetric (embedded): double sigma=1000, "
          "nearly-equal triple near 1020, exact zero sigma and small sigma "
-         "100*sqrt(26)-510; ground truth in radicals",
+         "510-100*sqrt(26); ground truth in radicals",
          true,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
@@ -547,8 +591,7 @@ class MatrixRegistry {
     // 16. Vandermonde matrix
     reg.register_family(
         {"vandermonde",
-         "Vandermonde with log-spaced nodes in [1/q, 1] (q in [1.6, 2.4]), "
-         "columns normalized: condition number grows superexponentially",
+         "Column-normalized Vandermonde with log-spaced nodes in [1/q, 1]",
          false,
          [](int m, int n, int trial, int total, uint64_t seed) {
            double frac =
@@ -576,10 +619,8 @@ class MatrixRegistry {
     // 17. Demmel matrix 
     reg.register_family(
         {"demmel",
-         "Demmel matrix: singular values sigma_i = eps^i (eps in [0.3, "
-         "0.7]) with Haar U, V; tests whether small sigma survive the "
-         "bidiagonal QR path",
-         true,
+         "Dense Haar factors, target sigma_i = eps^i; rounded spectrum unknown",
+         false,
          [](int m, int n, int trial, int total, uint64_t seed) {
            int p = std::min(m, n);
            double frac =
@@ -587,21 +628,20 @@ class MatrixRegistry {
            double eps = 0.3 + 0.4 * frac;
            Eigen::VectorXd S(p);
            for (int i = 0; i < p; ++i) S(i) = std::pow(eps, i);
-           return build_from_spectrum(m, n, S, seed);
+           return dense_demmel(m, n, S, seed);
          }});
 
     // 18. Grcar matrix 
     reg.register_family(
         {"grcar",
-         "Grcar banded Toeplitz (-1 on 3 subdiagonals, 1 on diagonal and 3 "
-         "superdiagonals): non-normal, extremely eigenvalue-sensitive",
+         "Grcar: -1 on first subdiagonal, +1 on diagonal and first three superdiagonals",
          false,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
            for (int i = 0; i < m; ++i) {
              for (int j = 0; j < n; ++j) {
                int di = i - j;
-               if (di >= 1 && di <= 3) A(i, j) = -1.0;
+               if (di == 1) A(i, j) = -1.0;
                else if (di >= -3 && di <= 0) A(i, j) = 1.0;
              }
            }
@@ -666,9 +706,7 @@ class MatrixRegistry {
     // 21. Wilkinson W+ with symmetric HDR grading
     reg.register_family(
         {"wilkinson_hdr",
-         "Wilkinson W+ with symmetric HDR grading D*W*D (entries span "
-         "1e-9..1e+9): nearly paired eigenvalues on top of an extreme value "
-         "range, symmetry preserved, no closed-form spectrum",
+         "Symmetrically graded odd Wilkinson block, zero padded; pairing may be lost",
          false,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
@@ -682,7 +720,7 @@ class MatrixRegistry {
                A(i + 1, i) = 1.0;
              }
            }
-           apply_hdr_sym_grading(A, -9, 9);
+           grade_symmetric_block(A, w, -9, 9);
            MatrixInstance inst;
            inst.A = std::move(A);
            inst.has_ground_truth = false;
@@ -694,9 +732,7 @@ class MatrixRegistry {
     // 22. Rosser with symmetric HDR grading
     reg.register_family(
         {"rosser_hdr",
-         "Rosser 8x8 block with symmetric HDR grading D*R*D (entries span "
-         "1e-9..1e+9): the exact zero sigma (rank deficiency) and the "
-         "nearly-multiple values survive, the radical ground truth does not",
+         "Symmetrically graded Rosser block; rounding may lift zero, clusters may split",
          false,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
@@ -713,14 +749,7 @@ class MatrixRegistry {
            int q = std::min(p, 8);
            for (int i = 0; i < q; ++i)
              for (int j = 0; j < q; ++j) A(i, j) = kRosser[i][j];
-           const double amax = A.cwiseAbs().maxCoeff();
-           if (amax > 0.0) A /= amax;
-           for (int i = 0; i < q; ++i) {
-             const double t = (q > 1) ? static_cast<double>(i) / (q - 1) : 0.5;
-             const double d = std::pow(10.0, 0.5 * (-9.0 + 18.0 * t));
-             A.row(i) *= d;
-             A.col(i) *= d;
-           }
+           grade_symmetric_block(A, q, -9, 9);
            MatrixInstance inst;
            inst.A = std::move(A);
            inst.has_ground_truth = false;
@@ -732,9 +761,7 @@ class MatrixRegistry {
     // 23. Frank with row HDR grading
     reg.register_family(
         {"frank_hdr",
-         "Frank matrix with HDR row grading (entries span 1e-9..1e+9): "
-         "reciprocal eigenvalue pairs stacked on an extreme value range; "
-         "the subdiagonal now decays over 18 orders of magnitude",
+         "Frank block with increasing row factors 1e-9 to 1e9; zero padded",
          false,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
@@ -744,7 +771,11 @@ class MatrixRegistry {
                if (i <= j + 1) A(i, j) = static_cast<double>(p - std::max(i, j));
              }
            }
-           apply_hdr_row_grading(A, -9, 9);
+           const int active = p;
+           for (int i = 0; i < active; ++i) {
+             double t = active > 1 ? double(i) / (active - 1) : 0.5;
+             A.row(i) *= std::pow(10.0, -9.0 + 18.0 * t) / p;
+           }
            MatrixInstance inst;
            inst.A = std::move(A);
            inst.has_ground_truth = false;
@@ -778,9 +809,7 @@ class MatrixRegistry {
     // 25. Vandermonde with row HDR grading
     reg.register_family(
         {"vandermonde_hdr",
-         "Vandermonde with log-spaced nodes, column-normalized, then HDR "
-         "row graded (entries span 1e-9..1e+9): superexponential "
-         "conditioning on top of an extreme value range",
+         "Column-normalized Vandermonde followed by HDR row scaling",
          false,
          [](int m, int n, int trial, int total, uint64_t seed) {
            double frac =
@@ -809,37 +838,37 @@ class MatrixRegistry {
     // 26. Demmel with HDR spectrum 
     reg.register_family(
         {"demmel_hdr",
-         "Demmel HDR: singular values sigma_i = 1e9 * eps^i (eps in [0.3, "
-         "0.7]) with Haar U, V: one spectrum from 1e+9 down below 1e-250, "
-         "super large and super small values together",
-         true,
+         "Dense Haar factors, target sigma_i = 1e9 * eps^i; rounded spectrum unknown",
+         false,
          [](int m, int n, int trial, int total, uint64_t seed) {
            int p = std::min(m, n);
            double frac =
                (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
            double eps = 0.3 + 0.4 * frac;
            Eigen::VectorXd S(p);
-           for (int i = 0; i < p; ++i) S(i) = 1e9 * std::pow(eps, i);
-           return build_from_spectrum(m, n, S, seed);
+           for (int i = 0; i < p; ++i) S(i) = scaled_power(9.0, eps, i);
+           return dense_demmel(m, n, S, seed);
          }});
 
     // 27. Grcar with row HDR grading
     reg.register_family(
         {"grcar_hdr",
-         "Grcar banded Toeplitz with HDR row grading (entries span "
-         "1e-9..1e+9): non-normal eigenvalue sensitivity combined with "
-         "extreme row scaling",
+         "Classical Grcar band with HDR scaling of nonzero rows",
          false,
          [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
            for (int i = 0; i < m; ++i) {
              for (int j = 0; j < n; ++j) {
                int di = i - j;
-               if (di >= 1 && di <= 3) A(i, j) = -1.0;
+               if (di == 1) A(i, j) = -1.0;
                else if (di >= -3 && di <= 0) A(i, j) = 1.0;
              }
            }
-           apply_hdr_row_grading(A, -9, 9);
+           const int active = (m > n ? n + 1 : m);
+           for (int i = 0; i < active; ++i) {
+             double t = active > 1 ? double(i) / (active - 1) : 0.5;
+             A.row(i) *= std::pow(10.0, -9.0 + 18.0 * t);
+           }
            MatrixInstance inst;
            inst.A = std::move(A);
            inst.has_ground_truth = false;
@@ -851,9 +880,7 @@ class MatrixRegistry {
     // 28. Gu-Eisenstat style bidiagonal with row HDR grading
     reg.register_family(
         {"gu_eisenstat_hdr",
-         "Bidiagonal unit-ratio with HDR row grading: A(i,i) = "
-         "10^(18i/(p-1)-9), A(i,i+1) = eps*A(i,i) (eps in [1e-14, 1e-7]): "
-         "local dense sigma clusters spread over an 18-order entry range",
+         "Graded bidiagonal, diagonal factors 1e-9 to 1e9, superdiagonal ratio eps",
          false,
          [](int m, int n, int trial, int total, uint64_t seed) {
            int p = std::min(m, n);
@@ -875,7 +902,7 @@ class MatrixRegistry {
            return inst;
          }});
 
-    // 29. Demmel-Kahan with descending HDR gradin
+    // 29. Demmel-Kahan with descending HDR grading
     reg.register_family(
         {"demmel_kahan_hdr",
          "Demmel-Kahan bidiagonal with descending HDR grading A(i,i) = "
@@ -890,9 +917,9 @@ class MatrixRegistry {
            Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
            for (int i = 0; i < p; ++i) {
              double t = (p > 1) ? static_cast<double>(i) / (p - 1) : 0.5;
-             double g = std::pow(10.0, 9.0 - 18.0 * t);
-             A(i, i) = g * std::pow(q, i);
-             if (i + 1 < n) A(i, i + 1) = g * std::pow(q, i + 1);
+             double decades = 9.0 - 18.0 * t;
+             A(i, i) = scaled_power(decades, q, i);
+             if (i + 1 < n) A(i, i + 1) = scaled_power(decades, q, i + 1);
            }
            MatrixInstance inst;
            inst.A = std::move(A);
@@ -902,7 +929,7 @@ class MatrixRegistry {
            return inst;
          }});
 
-    // 12. Spiked Equal Clusters (graded block-orthogonal U + dominant 1e10 spike
+    // 30. Spiked Equal Clusters (graded block-orthogonal U + dominant 1e10 spike
     //     + 4 large exact-multiplicity plateaus in 2 near-touching pairs, cond ~ 1e15)
     reg.register_family(
         {"spiked_clusters",
@@ -934,7 +961,7 @@ class MatrixRegistry {
                                                seed);
          }});
 
-    // 13. Spiked Noisy Clusters (graded block-orthogonal U + jittered ~1e10 spike
+    // 31. Spiked Noisy Clusters (graded block-orthogonal U + jittered ~1e10 spike
     //     + 4 large tight noisy clusters with randomized centers & intra-cluster noise)
     reg.register_family(
         {"spiked_clusters_noisy",
