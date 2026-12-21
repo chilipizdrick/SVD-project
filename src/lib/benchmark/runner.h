@@ -10,7 +10,6 @@
 #include <iostream>
 #include <memory>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -32,7 +31,6 @@ struct RunOptions {
   int jobs{0};  // 0 => hardware_concurrency()
   bool pin_blas_threads{true};
   std::string output_path{"benchmark_results.jsonl"};
-  bool resume{false};
   std::string query_str;
   QueryExprPtr filter;
   bool quiet{false};
@@ -40,7 +38,6 @@ struct RunOptions {
 
 struct RunSummary {
   size_t total_planned{0};
-  size_t skipped_resume{0};
   size_t executed_fresh{0};
   size_t failed{0};
   double wall_seconds{0.0};
@@ -69,15 +66,7 @@ inline RunSummary execute_benchmark_run(const RunOptions& opt) {
 
   std::string env_fp = compute_env_fingerprint(workers, pin_blas);
 
-  std::set<std::string> existing_keys;
   RunSummary summary;
-  if (opt.resume && std::filesystem::exists(opt.output_path)) {
-    auto existing = load_jsonl_files({opt.output_path});
-    for (const auto& r : existing) {
-      existing_keys.insert(r.coord.coord_key());
-      summary.records.push_back(r);
-    }
-  }
 
   // Group planned tasks by matrix instance (kind, size, trial) so each matrix
   // is generated once and shared read-only across all selected solvers.
@@ -106,14 +95,10 @@ inline RunSummary execute_benchmark_run(const RunOptions& opt) {
           TestCoord c{sol.algorithm, sol.diagonalizer, fam.name,
                       sz,            sol.dtype,        t};
           if (opt.filter) {
-            auto ctx = QueryContext::from_coord(c, sol.concurrency);
+            auto ctx = QueryContext::from_coord(c);
             if (!opt.filter->eval(ctx)) continue;
           }
           ++summary.total_planned;
-          if (existing_keys.count(c.coord_key())) {
-            ++summary.skipped_resume;
-            continue;
-          }
           grp.solvers.push_back(&sol);
           ++total_to_run;
         }
@@ -128,11 +113,7 @@ inline RunSummary execute_benchmark_run(const RunOptions& opt) {
   auto out_parent = std::filesystem::path(opt.output_path).parent_path();
   if (!out_parent.empty()) std::filesystem::create_directories(out_parent);
 
-  std::ios::openmode mode =
-      (opt.resume && std::filesystem::exists(opt.output_path))
-          ? std::ios::app
-          : std::ios::trunc;
-  std::ofstream out_file(opt.output_path, mode);
+  std::ofstream out_file(opt.output_path, std::ios::trunc);
   if (!out_file) {
     throw std::runtime_error("Cannot open output file: " + opt.output_path);
   }
@@ -150,7 +131,7 @@ inline RunSummary execute_benchmark_run(const RunOptions& opt) {
   if (total_to_run == 0) {
     if (!opt.quiet) {
       std::cout << "Nothing to execute (planned=" << summary.total_planned
-                << ", resumed=" << summary.skipped_resume << ").\n";
+                << ").\n";
     }
     return summary;
   }
@@ -202,9 +183,6 @@ inline RunSummary execute_benchmark_run(const RunOptions& opt) {
           BenchmarkRecord rec;
           rec.coord = coord;
           rec.seed = seed;
-          rec.matrix_hash = inst.matrix_hash;
-          rec.concurrency = sol->concurrency;
-          rec.internally_parallel = is_internally_parallel(sol->concurrency);
           rec.runner_jobs = workers;
           rec.blas_threads_pinned = pin_blas;
 

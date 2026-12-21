@@ -20,11 +20,9 @@ struct QueryContext {
   int cols{0};
   std::string dtype{"double"};
   int trial{0};
-  std::string concurrency;
-  bool internally_parallel{false};
   std::string status{"ok"};
 
-  static QueryContext from_coord(const TestCoord& c, ConcurrencyModel cm,
+  static QueryContext from_coord(const TestCoord& c,
                                  RunStatus st = RunStatus::Ok) {
     QueryContext ctx;
     ctx.algorithm = c.algorithm;
@@ -35,14 +33,12 @@ struct QueryContext {
     ctx.cols = c.size.cols;
     ctx.dtype = c.dtype;
     ctx.trial = c.trial;
-    ctx.concurrency = to_string(cm);
-    ctx.internally_parallel = is_internally_parallel(cm);
     ctx.status = to_string(st);
     return ctx;
   }
 
   static QueryContext from_record(const BenchmarkRecord& r) {
-    return from_coord(r.coord, r.concurrency, r.status);
+    return from_coord(r.coord, r.status);
   }
 };
 
@@ -222,8 +218,6 @@ inline std::string canonical_field(const std::string& raw) {
   if (f == "cols" || f == "n") return "cols";
   if (f == "dtype" || f == "type") return "dtype";
   if (f == "trial") return "trial";
-  if (f == "concurrency" || f == "concurrency_model") return "concurrency";
-  if (f == "parallel" || f == "internally_parallel") return "internally_parallel";
   if (f == "status") return "status";
   throw std::invalid_argument("Unknown query field: '" + raw + "'");
 }
@@ -237,8 +231,6 @@ inline std::string extract_str(const QueryContext& ctx, const std::string& f) {
   if (f == "cols") return std::to_string(ctx.cols);
   if (f == "dtype") return ctx.dtype;
   if (f == "trial") return std::to_string(ctx.trial);
-  if (f == "concurrency") return ctx.concurrency;
-  if (f == "internally_parallel") return ctx.internally_parallel ? "true" : "false";
   if (f == "status") return ctx.status;
   return "";
 }

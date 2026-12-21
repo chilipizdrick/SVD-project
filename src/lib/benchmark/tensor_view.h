@@ -29,7 +29,6 @@ inline std::string get_axis_value(const BenchmarkRecord& r,
   if (a == "problem") return r.coord.problem_key();
   if (a == "dtype") return r.coord.dtype;
   if (a == "trial") return std::to_string(r.coord.trial);
-  if (a == "concurrency") return to_string(r.concurrency);
   return "";
 }
 
@@ -51,8 +50,6 @@ struct CellStats {
   double value{std::numeric_limits<double>::quiet_NaN()};
   int count{0};
   bool is_broadcast{false};
-  bool internally_parallel{false};
-  ConcurrencyModel concurrency{ConcurrencyModel::Serial};
   int rank{0};  // 1-based rank within its column (problem)
 };
 
@@ -144,7 +141,6 @@ inline std::vector<SliceTable2D> build_slice_tables(
     struct Bucket {
       std::vector<double> vals;
       bool broadcast{false};
-      ConcurrencyModel cm{ConcurrencyModel::Serial};
     };
     std::map<std::pair<std::string, std::string>, Bucket> buckets;
 
@@ -181,7 +177,6 @@ inline std::vector<SliceTable2D> build_slice_tables(
           auto& b = buckets[{rk, m.key}];
           b.vals.push_back(r.metrics.get(m.key));
           b.broadcast = b.broadcast || is_bc;
-          b.cm = r.concurrency;
         }
       } else if (row_is_metric && !col_is_metric) {
         std::string ck = get_axis_value(r, opt.col_axis);
@@ -191,7 +186,6 @@ inline std::vector<SliceTable2D> build_slice_tables(
           auto& b = buckets[{m.key, ck}];
           b.vals.push_back(r.metrics.get(m.key));
           b.broadcast = b.broadcast || is_bc;
-          b.cm = r.concurrency;
         }
       } else {
         std::string rk = get_axis_value(r, opt.row_axis);
@@ -203,7 +197,6 @@ inline std::vector<SliceTable2D> build_slice_tables(
         auto& b = buckets[{rk, ck}];
         b.vals.push_back(r.metrics.get(opt.metric));
         b.broadcast = b.broadcast || is_bc;
-        b.cm = r.concurrency;
       }
     }
 
@@ -219,8 +212,6 @@ inline std::vector<SliceTable2D> build_slice_tables(
           cs.value = aggregate_trials(it->second.vals, opt.trial_mode);
           cs.count = static_cast<int>(it->second.vals.size());
           cs.is_broadcast = it->second.broadcast;
-          cs.concurrency = it->second.cm;
-          cs.internally_parallel = is_internally_parallel(cs.concurrency);
           tbl.cells[ri][ci] = cs;
         }
       }

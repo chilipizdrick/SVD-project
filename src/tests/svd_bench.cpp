@@ -62,7 +62,6 @@ RUN OPTIONS:
   -j, --jobs <N>             Worker thread count (default: hardware_concurrency())
   --allow-nested-blas        Do NOT pin BLAS/OpenMP to 1 thread when jobs > 1
   -o, --output <path>        Output JSONL file (default: benchmark_results.jsonl)
-  --resume                   Skip coordinates already present in output JSONL
   --quiet                    Suppress progress output
 
 VIEW OPTIONS:
@@ -91,9 +90,6 @@ int cmd_list(bool as_json) {
                 << "\",\"diagonalizer\":\"" << json_escape(s.diagonalizer)
                 << "\",\"dtype\":\"" << json_escape(s.dtype)
                 << "\",\"is_polar\":" << (s.is_polar ? "true" : "false")
-                << ",\"concurrency_model\":\"" << to_string(s.concurrency)
-                << "\",\"internally_parallel\":"
-                << (is_internally_parallel(s.concurrency) ? "true" : "false")
                 << ",\"description\":\"" << json_escape(s.description) << "\"}";
     }
     std::cout << "],\"matrices\":[";
@@ -123,8 +119,7 @@ int cmd_list(bool as_json) {
   std::cout << "Registered Solvers (dtype=double):\n";
   for (const auto& s : solvers.entries()) {
     std::cout << "  - " << std::left << std::setw(26)
-              << (s.algorithm + "/" + s.diagonalizer) << " ["
-              << std::setw(15) << to_string(s.concurrency) << "] "
+              << (s.algorithm + "/" + s.diagonalizer) << " "
               << s.description << "\n";
   }
   std::cout << "\nRegistered Matrix Kinds:\n";
@@ -184,8 +179,6 @@ int cmd_run(const std::vector<std::string>& args) {
       opt.pin_blas_threads = false;
     } else if (a == "-o" || a == "--output") {
       opt.output_path = need(a);
-    } else if (a == "--resume") {
-      opt.resume = true;
     } else if (a == "--quiet") {
       opt.quiet = true;
     } else {

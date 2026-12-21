@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>SVD Benchmark Viewer</title>
+<title>Просмотр результатов бенчмарка SVD</title>
 <style>
   :root {
     --bg: #0f172a; --panel: #1e293b; --panel-2: #162033; --border: #334155;
@@ -15,20 +15,12 @@
     margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     background: var(--bg); color: var(--text); line-height: 1.45;
   }
-  header {
-    background: var(--panel); border-bottom: 1px solid var(--border);
-    padding: 12px 20px; display: flex; flex-wrap: wrap; align-items: center;
-    justify-content: space-between; gap: 12px;
-  }
-  header h1 { margin: 0; font-size: 1.05rem; font-weight: 700; }
   .sub { color: var(--muted); font-size: 0.8rem; }
   .btn {
     background: var(--chip); color: var(--text); border: 1px solid var(--border);
     padding: 5px 11px; border-radius: 5px; cursor: pointer; font-size: 0.82rem;
   }
   .btn:hover { border-color: var(--accent); color: #fff; }
-  .btn.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
-  .btn.primary:hover { background: #0369a1; }
   .container { max-width: 1520px; margin: 0 auto; padding: 14px 20px 60px; }
 
   .dropzone {
@@ -39,16 +31,6 @@
   }
   .dropzone.drag { border-color: var(--accent); background: rgba(56,189,248,0.08); }
   .dropzone input { display: none; }
-
-  .banner {
-    padding: 9px 13px; border-radius: 6px; margin-bottom: 12px;
-    font-size: 0.84rem; display: none; align-items: center; gap: 10px;
-  }
-  .banner.warn {
-    background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.45);
-    color: #fcd34d;
-  }
-  .banner.show { display: flex; }
 
   .card {
     background: var(--panel); border: 1px solid var(--border);
@@ -86,22 +68,12 @@
   }
   .chip-act:hover { border-color: var(--accent); color: #fff; }
   .filter-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0 8px; }
-  .lang-switch {
-    display: inline-flex; border: 1px solid var(--border); border-radius: 5px; overflow: hidden;
-  }
-  .lang-switch button {
-    background: var(--chip); color: var(--muted); border: none; padding: 5px 9px;
-    font-size: 0.78rem; font-weight: 600; cursor: pointer;
-  }
-  .lang-switch button.active { background: #0284c7; color: #fff; }
 
   .badge {
     display: inline-block; padding: 1px 5px; border-radius: 3px;
     font-size: 0.7rem; font-weight: 600; vertical-align: middle; margin-left: 4px;
     font-family: ui-monospace, monospace;
   }
-  .badge.lapack { background: rgba(129,140,248,0.18); color: #c7d2fe; border: 1px solid rgba(129,140,248,0.4); }
-  .badge.serial { background: rgba(148,163,184,0.12); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.28); }
   .badge.base { background: rgba(56,189,248,0.14); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.38); }
   .badge.r1 { background: rgba(34,197,94,0.2); color: #86efac; }
   .badge.r2 { background: rgba(56,189,248,0.18); color: #7dd3fc; }
@@ -148,32 +120,18 @@
 </style>
 </head>
 <body>
-<header>
-  <div>
-    <h1 data-i18n="title">SVD Benchmark Viewer</h1>
-    <div class="sub" id="datasetMeta" data-i18n="no_dataset">No dataset loaded</div>
-  </div>
-  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-    <div class="lang-switch" role="group" aria-label="Language">
-      <button id="btnLangEn" type="button">EN</button>
-      <button id="btnLangRu" type="button">RU</button>
-    </div>
-    <button class="btn primary" id="btnClear" data-i18n="clear">Clear</button>
-  </div>
-</header>
-
 <div class="container">
   <div class="dropzone" id="dropzone">
     <input type="file" id="fileInput" accept=".jsonl,.json,.txt" multiple />
-    <div id="dropzoneText">Import <code>.jsonl</code> files (drag and drop or click; multiple files merge by coordinate)</div>
+    <div id="dropzoneText">Импорт файлов <code>.jsonl</code> (перетащите сюда или выберите; несколько файлов объединяются по координатам)</div>
   </div>
 
-  <!-- Metric Definitions & Formulas -->
+  <!-- Обозначения и формулы метрик -->
   <div class="card">
     <details class="ref-details" id="metricsRefDetails">
       <summary>
-        <span data-i18n="metrics_ref_title">Metric Definitions and Formulas</span>
-        <span class="sub" data-i18n="metrics_ref_toggle">expand / collapse</span>
+        <span>Обозначения и формулы метрик</span>
+        <span class="sub">развернуть / свернуть</span>
       </summary>
       <div class="table-wrap">
         <table class="formula-table" id="metricsRefTable"></table>
@@ -182,19 +140,19 @@
   </div>
 
   <div id="mainContent" style="display:none;">
-    <!-- Controls -->
+    <!-- Срез и фильтрация -->
     <div class="card">
       <h2>
-        <span data-i18n="slice_and_filter">Slice and Filter</span>
+        <span>Срез и фильтрация</span>
         <span class="sub" id="matchCount"></span>
       </h2>
       <div class="controls-grid">
-        <label class="field" id="wrapMetric"><span data-i18n="metric">Metric</span>
+        <label class="field" id="wrapMetric"><span>Метрика</span>
           <select id="selMetric"></select>
         </label>
-        <label class="field"><span data-i18n="row_axis">Row Axis</span>
+        <label class="field"><span>Ось строк</span>
           <select id="selRow">
-            <option value="solver" selected>solver (algorithm + diagonalizer combined)</option>
+            <option value="solver" selected>solver (алгоритм + диагонализатор вместе)</option>
             <option value="algorithm">algorithm</option>
             <option value="diagonalizer">diagonalizer</option>
             <option value="matrix_kind">matrix_kind</option>
@@ -203,20 +161,20 @@
             <option value="metric">metric</option>
           </select>
         </label>
-        <label class="field"><span data-i18n="col_axis">Column Axis</span>
+        <label class="field"><span>Ось столбцов</span>
           <select id="selCol">
             <option value="matrix_kind" selected>matrix_kind</option>
             <option value="problem">problem</option>
             <option value="matrix_size">matrix_size</option>
-            <option value="solver">solver (algorithm + diagonalizer combined)</option>
+            <option value="solver">solver (алгоритм + диагонализатор вместе)</option>
             <option value="algorithm">algorithm</option>
             <option value="diagonalizer">diagonalizer</option>
             <option value="metric">metric</option>
           </select>
         </label>
-        <label class="field"><span data-i18n="table_split">Table Split (3rd Axis)</span>
+        <label class="field"><span>Разбиение на таблицы (3-я ось)</span>
           <select id="selTable">
-            <option value="" selected>none</option>
+            <option value="" selected>нет</option>
             <option value="diagonalizer">diagonalizer</option>
             <option value="matrix_size">matrix_size</option>
             <option value="matrix_kind">matrix_kind</option>
@@ -224,88 +182,76 @@
             <option value="algorithm">algorithm</option>
           </select>
         </label>
-        <label class="field"><span data-i18n="trial_agg">Trial Aggregation</span>
+        <label class="field"><span>Агрегация по запускам</span>
           <select id="selTrial">
-            <option value="mean" selected>mean</option>
-            <option value="max">max</option>
-            <option value="min">min</option>
+            <option value="mean" selected>среднее</option>
+            <option value="max">максимум</option>
+            <option value="min">минимум</option>
           </select>
         </label>
       </div>
 
       <label class="field" style="margin-bottom:8px;">
-        <span data-i18n="filter_expr">Filter Expression</span>
+        <span>Выражение фильтрации</span>
         <input type="text" id="txtQuery" placeholder="algo=halley and diag!=two_sided_jacobi" />
       </label>
 
       <div class="filter-toolbar">
-        <button class="btn" id="btnSelectAllFilters" type="button" data-i18n="select_all_filters">Select all filters</button>
-        <button class="btn" id="btnDeselectAllFilters" type="button" data-i18n="deselect_all_filters">Deselect all filters</button>
+        <button class="btn" id="btnSelectAllFilters" type="button">Выбрать все фильтры</button>
+        <button class="btn" id="btnDeselectAllFilters" type="button">Снять все фильтры</button>
       </div>
 
       <div id="chipFilters"></div>
 
       <div class="toggles">
-        <label><input type="checkbox" id="chkBroadcast" checked /> <span id="lblBroadcast">Broadcast non-polar baselines (<code>diag=none</code>) in diagonalizer splits</span></label>
-        <label><input type="checkbox" id="chkHeatmap" checked /> <span data-i18n="heatmap_toggle">Relative log-scale heatmap</span></label>
+        <label><input type="checkbox" id="chkBroadcast" checked /> <span>Дублировать базовые алгоритмы (<code>diag=none</code>) в разбиении по диагонализаторам</span></label>
+        <label><input type="checkbox" id="chkHeatmap" checked /> <span>Относительная логарифмическая тепловая карта</span></label>
       </div>
     </div>
 
-    <!-- 2D / 3D Slice Tables -->
+    <!-- Таблицы срезов -->
     <div id="sliceTablesContainer"></div>
   </div>
 
-  <!-- Standalone CLI Command Generator (always available) -->
+  <!-- Генератор CLI-команды -->
   <div class="card">
     <h2>
-      <span data-i18n="cli_builder_title">CLI Command Generator</span>
-      <div style="display:flex; gap:6px;">
-        <button class="btn" id="btnSyncCli" type="button" data-i18n="cli_sync">Sync from viewer filters</button>
-        <button class="btn primary" id="btnCopyCli" type="button" data-i18n="copy">Copy</button>
-      </div>
+      <span>Генератор CLI-команды</span>
     </h2>
 
     <div id="cliChips"></div>
 
     <div class="chip-row" style="margin-top:8px;">
-      <span class="chip-label" data-i18n="cli_add_size_label">custom size:</span>
-      <input type="text" id="cliCustomSize" placeholder="e.g. 50x50 or 300x150" style="width:170px;" />
-      <button class="btn" id="btnAddCliSize" type="button" data-i18n="cli_add_size">Add size</button>
+      <span class="chip-label">свой размер:</span>
+      <input type="text" id="cliCustomSize" placeholder="напр. 50x50 или 300x150" style="width:170px;" />
+      <button class="btn" id="btnAddCliSize" type="button">Добавить</button>
     </div>
 
     <div class="controls-grid" style="margin-top:10px;">
-      <label class="field"><span data-i18n="cli_trials">Trials</span>
+      <label class="field"><span>Запусков</span>
         <input type="number" id="cliTrials" value="5" min="1" />
       </label>
-      <label class="field"><span data-i18n="cli_seed">Seed</span>
+      <label class="field"><span>Seed</span>
         <input type="number" id="cliSeed" value="42" min="0" />
       </label>
-      <label class="field"><span data-i18n="cli_jobs">Jobs (0 = auto)</span>
+      <label class="field"><span>Потоки (0 = авто)</span>
         <input type="number" id="cliJobs" value="0" min="0" />
       </label>
-      <label class="field"><span data-i18n="cli_output">Output JSONL</span>
+      <label class="field"><span>Файл JSONL</span>
         <input type="text" id="cliOutput" value="benchmark_results.jsonl" />
       </label>
-      <label class="field"><span data-i18n="cli_query">Extra Query (-q)</span>
-        <input type="text" id="cliExtraQuery" placeholder="optional boolean expr" />
-      </label>
-    </div>
-
-    <div class="toggles">
-      <label><input type="checkbox" id="cliResume" /> <code>--resume</code></label>
-      <label><input type="checkbox" id="cliNestedBlas" /> <code>--allow-nested-blas</code></label>
     </div>
 
     <pre class="cli-box" id="cliPreview"></pre>
   </div>
 </div>
 
-<!-- Cell Inspector Drawer -->
+<!-- Детали записи -->
 <div class="drawer-backdrop" id="drawerBackdrop">
   <div class="drawer">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-      <h2 style="margin:0; font-size:0.95rem;" data-i18n="record_details">Record Details</h2>
-      <button class="btn" id="btnCloseDrawer" data-i18n="close">Close</button>
+      <h2 style="margin:0; font-size:0.95rem;">Детали записи</h2>
+      <button class="btn" id="btnCloseDrawer">Закрыть</button>
     </div>
     <div id="drawerBody"></div>
   </div>
@@ -317,50 +263,42 @@
     {
       key: "time_ms", sym: "time_ms", directional: true,
       formula: "t (ms)",
-      en: "Wall-clock execution time in milliseconds",
-      ru: "Время выполнения алгоритма в миллисекундах",
+      desc: "Время выполнения алгоритма в миллисекундах",
     },
     {
       key: "omega_U", sym: "ω_U", directional: true,
       formula: "ω<sub>U</sub> = ‖Û*Û − I‖<sub>∞</sub>",
-      en: "Orthonormality deviation of left singular vectors",
-      ru: "Отклонение от ортонормированности левых сингулярных векторов",
+      desc: "Отклонение от ортонормированности левых сингулярных векторов",
     },
     {
       key: "omega_V", sym: "ω_V", directional: true,
       formula: "ω<sub>V</sub> = ‖V̂*V̂ − I‖<sub>∞</sub>",
-      en: "Orthonormality deviation of right singular vectors",
-      ru: "Отклонение от ортонормированности правых сингулярных векторов",
+      desc: "Отклонение от ортонормированности правых сингулярных векторов",
     },
     {
       key: "rho", sym: "ρ", directional: true,
       formula: "ρ = ‖A − UΣV*‖<sub>F</sub> / ‖A‖<sub>F</sub>",
-      en: "Relative backward reconstruction error of matrix A",
-      ru: "Относительная ошибка реконструкции матрицы A",
+      desc: "Относительная ошибка реконструкции матрицы A",
     },
     {
       key: "delta", sym: "δ", directional: true,
       formula: "δ = max<sub>j</sub> |σ̂<sub>j</sub> − σ<sub>j</sub>| / σ<sub>j</sub>",
-      en: "Maximum relative error of computed singular values (requires ground truth)",
-      ru: "Относительная ошибка вычисления сингулярных значений (при известном спектре)",
+      desc: "Относительная ошибка вычисления сингулярных значений (при известном спектре)",
     },
     {
       key: "Delta", sym: "Δ", directional: true,
       formula: "Δ = ‖Σ̂ − Σ‖<sub>∞</sub> = max<sub>j</sub> |σ̂<sub>j</sub> − σ<sub>j</sub>|",
-      en: "Maximum absolute error of computed singular values (requires ground truth)",
-      ru: "Абсолютная ошибка вычисления сингулярных значений (при известном спектре)",
+      desc: "Абсолютная ошибка вычисления сингулярных значений (при известном спектре)",
     },
     {
       key: "sigma_min", sym: "σ_min", directional: false,
       formula: "σ<sub>min</sub> = min<sub>j</sub> σ<sub>j</sub>",
-      en: "Smallest computed singular value",
-      ru: "Наименьшее вычисленное сингулярное значение",
+      desc: "Наименьшее вычисленное сингулярное значение",
     },
     {
       key: "sigma_max", sym: "σ_max", directional: false,
       formula: "σ<sub>max</sub> = max<sub>j</sub> σ<sub>j</sub>",
-      en: "Largest computed singular value",
-      ru: "Наибольшее вычисленное сингулярное значение",
+      desc: "Наибольшее вычисленное сингулярное значение",
     },
   ];
   const METRIC_MAP = Object.fromEntries(METRICS.map(m => [m.key, m]));
@@ -372,146 +310,20 @@
     algorithm: ["halley", "newton", "newton_accel", "haghani", "dgesdd", "dgesvd", "dbdsvdx", "eigen_jacobi"],
     diagonalizer: ["tridiag_dc", "self_adjoint_eigen", "two_sided_jacobi", "cholesky_onesided", "qdwh_eig", "none"],
     matrix_kind: [
-      "twin_clusters", "tight_10_clusters", "wide_hdr", "lauchli", "golub_int",
-      "kahan", "hilbert", "jordan", "golub_kahan", "clustered_hdr", "random_uniform",
-      "wilkinson", "rosser", "frank", "lotkin", "vandermonde",
-      "demmel", "grcar", "gu_eisenstat", "demmel_kahan",
-      "wilkinson_hdr", "rosser_hdr", "frank_hdr", "lotkin_hdr", "vandermonde_hdr",
-      "demmel_hdr", "grcar_hdr", "gu_eisenstat_hdr", "demmel_kahan_hdr",
-      "spiked_clusters", "spiked_clusters_noisy"
+      "twin_clusters", "tight_10_clusters", "wide_hdr", "golub_int",
+      "kahan", "hilbert", "golub_kahan", "clustered_hdr",
+      "random_uniform", "spiked_clusters", "spiked_clusters_noisy"
     ],
     matrix_size: ["100x100", "200x200", "500x500"],
   };
 
-  const I18N = {
-    en: {
-      title: "SVD Benchmark Viewer",
-      no_dataset: "No dataset loaded",
-      clear: "Clear",
-      dropzone_html: 'Import <code>.jsonl</code> files (drag and drop or click; multiple files merge by coordinate)',
-      metrics_ref_title: "Metric Definitions and Formulas",
-      metrics_ref_toggle: "expand / collapse",
-      ref_col_sym: "Symbol",
-      ref_col_formula: "Formula",
-      ref_col_desc: "Definition",
-      slice_and_filter: "Slice and Filter",
-      metric: "Metric",
-      row_axis: "Row Axis",
-      col_axis: "Column Axis",
-      table_split: "Table Split (3rd Axis)",
-      trial_agg: "Trial Aggregation",
-      filter_expr: "Filter Expression",
-      select_all_filters: "Select all filters",
-      deselect_all_filters: "Deselect all filters",
-      all_short: "All",
-      none_short: "None",
-      broadcast_html: 'Broadcast non-polar baselines (<code>diag=none</code>) in diagonalizer splits',
-      heatmap_toggle: "Relative log-scale heatmap",
-      cli_builder_title: "CLI Command Generator",
-      cli_sync: "Sync from viewer filters",
-      cli_add_size_label: "custom size:",
-      cli_add_size: "Add size",
-      cli_trials: "Trials",
-      cli_seed: "Seed",
-      cli_jobs: "Jobs (0 = auto)",
-      cli_output: "Output JSONL",
-      cli_query: "Extra Query (-q)",
-      copy: "Copy",
-      record_details: "Record Details",
-      close: "Close",
-      records_count: n => `${n} records`,
-      records_active: (a, b) => `${a} / ${b} records`,
-      th_solver: "solver (algorithm + diagonalizer)",
-      opt_solver_combined: "solver (algorithm + diagonalizer combined)",
-      serial: "serial",
-      baseline: "baseline",
-      metrics_table: "Metrics Table",
-      export_table: "Export table:",
-      export_all_tables: n => `Export all ${n} tables:`,
-      record_of: n => `Record 1 of ${n}`,
-      metrics_heading: "Metrics",
-      axis_labels: {
-        algorithm: "algorithm",
-        diagonalizer: "diagonalizer",
-        matrix_kind: "matrix_kind",
-        matrix_size: "matrix_size",
-        concurrency_model: "concurrency",
-        metric: "metrics",
-      },
-      opt_none: "none",
-      opt_mean: "mean",
-      opt_max: "max",
-      opt_min: "min",
-      opt_trial: tr => `trial ${tr}`,
-    },
-    ru: {
-      title: "Просмотр результатов бенчмарка SVD",
-      no_dataset: "Данные не загружены",
-      clear: "Очистить",
-      dropzone_html: 'Импорт файлов <code>.jsonl</code> (перетащите сюда или выберите; несколько файлов объединяются по координатам)',
-      metrics_ref_title: "Обозначения и формулы метрик",
-      metrics_ref_toggle: "развернуть / свернуть",
-      ref_col_sym: "Символ",
-      ref_col_formula: "Формула",
-      ref_col_desc: "Описание",
-      slice_and_filter: "Срез и фильтрация",
-      metric: "Метрика",
-      row_axis: "Ось строк",
-      col_axis: "Ось столбцов",
-      table_split: "Разбиение на таблицы (3-я ось)",
-      trial_agg: "Агрегация по запускам",
-      filter_expr: "Выражение фильтрации",
-      select_all_filters: "Выбрать все фильтры",
-      deselect_all_filters: "Снять все фильтры",
-      all_short: "Все",
-      none_short: "Нет",
-      broadcast_html: 'Дублировать базовые алгоритмы (<code>diag=none</code>) в разбиении по диагонализаторам',
-      heatmap_toggle: "Относительная логарифмическая тепловая карта",
-      cli_builder_title: "Генератор CLI-команды",
-      cli_sync: "Синхронизировать с фильтрами",
-      cli_add_size_label: "свой размер:",
-      cli_add_size: "Добавить",
-      cli_trials: "Запусков",
-      cli_seed: "Seed",
-      cli_jobs: "Потоки (0 = авто)",
-      cli_output: "Файл JSONL",
-      cli_query: "Доп. запрос (-q)",
-      copy: "Копировать",
-      record_details: "Детали записи",
-      close: "Закрыть",
-      records_count: n => `Записей: ${n}`,
-      records_active: (a, b) => `${a} / ${b} зап.`,
-      th_solver: "solver (алгоритм + диагонализатор)",
-      opt_solver_combined: "solver (алгоритм + диагонализатор вместе)",
-      serial: "1 поток",
-      baseline: "базовый",
-      metrics_table: "Таблица метрик",
-      export_table: "Экспорт таблицы:",
-      export_all_tables: n => `Экспорт всех таблиц (${n}):`,
-      record_of: n => `Запись 1 из ${n}`,
-      metrics_heading: "Метрики",
-      axis_labels: {
-        algorithm: "алгоритм",
-        diagonalizer: "диагонализатор",
-        matrix_kind: "тип матрицы",
-        matrix_size: "размер",
-        concurrency_model: "параллелизм",
-        metric: "метрики",
-      },
-      opt_none: "нет",
-      opt_mean: "среднее",
-      opt_max: "максимум",
-      opt_min: "минимум",
-      opt_trial: tr => `запуск ${tr}`,
-    },
+  const AXIS_LABELS = {
+    algorithm: "алгоритм",
+    diagonalizer: "диагонализатор",
+    matrix_kind: "тип матрицы",
+    matrix_size: "размер",
+    metric: "метрики",
   };
-
-  let currentLang = "en";
-  try {
-    const saved = localStorage.getItem("svd_bench_lang");
-    if (saved === "ru" || saved === "en") currentLang = saved;
-  } catch (_) {}
-  const t = key => I18N[currentLang][key];
 
   const state = {
     headers: [],
@@ -521,7 +333,6 @@
       diagonalizer: new Set(),
       matrix_kind: new Set(),
       matrix_size: new Set(),
-      concurrency_model: new Set(),
       metric: new Set(METRICS.map(m => m.key)),
     },
     allVals: {
@@ -529,7 +340,6 @@
       diagonalizer: [],
       matrix_kind: [],
       matrix_size: [],
-      concurrency_model: [],
       metric: METRICS.map(m => m.key),
     },
     cliCatalog: {
@@ -570,12 +380,12 @@
   function renderMetricsRef() {
     const tbl = $("metricsRefTable");
     tbl.innerHTML = `<thead><tr>
-      <th>${t("ref_col_sym")}</th><th>${t("ref_col_formula")}</th><th>${t("ref_col_desc")}</th>
+      <th>Символ</th><th>Формула</th><th>Описание</th>
     </tr></thead><tbody>` + METRICS.map(m => `
       <tr>
         <td style="font-family:ui-monospace,monospace;">${m.sym} <span class="sub">(${m.key})</span></td>
         <td class="formula-cell">${m.formula}</td>
-        <td>${m[currentLang]}</td>
+        <td>${m.desc}</td>
       </tr>`).join("") + `</tbody>`;
   }
 
@@ -592,11 +402,6 @@
     if (v === null || v === undefined || !Number.isFinite(v)) return "N/A";
     if (metric === "time_ms") return v.toFixed(2);
     return v.toExponential(2);
-  }
-  function concBadge(cm) {
-    if (cm === "lapack_internal") return `<span class="badge lapack">LAPACK</span>`;
-    if (cm === "lapack_diag") return `<span class="badge lapack">LAPACK-diag</span>`;
-    return `<span class="badge serial">${t("serial")}</span>`;
   }
 
   function normalizeMetrics(raw) {
@@ -619,9 +424,8 @@
     const normField = f => ({
       algo: "algorithm", algorithm: "algorithm", diag: "diagonalizer", diagonalizer: "diagonalizer",
       matrix: "matrix_kind", matrix_kind: "matrix_kind", kind: "matrix_kind",
-      size: "matrix_size", matrix_size: "matrix_size", concurrency: "concurrency_model",
-      concurrency_model: "concurrency_model", status: "status", trial: "trial",
-      parallel: "internally_parallel"
+      size: "matrix_size", matrix_size: "matrix_size",
+      status: "status", trial: "trial"
     })[f.toLowerCase()] || f.toLowerCase();
 
     const orParts = expr.split(/\s+(?:or|\|\|?)\s+/i);
@@ -682,7 +486,7 @@
   }
 
   function rebuildAxisIndex() {
-    for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size", "concurrency_model"]) {
+    for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size"]) {
       const vals = Array.from(new Set(state.records.map(r => String(r[ax] ?? "")))).sort();
       state.allVals[ax] = vals;
       state.chipState[ax] = new Set(vals);
@@ -697,7 +501,7 @@
     while (selTrial.options.length > 3) selTrial.remove(3);
     state.trials.forEach(tr => {
       const opt = document.createElement("option");
-      opt.value = `exact:${tr}`; opt.textContent = t("opt_trial")(tr);
+      opt.value = `exact:${tr}`; opt.textContent = `запуск ${tr}`;
       selTrial.appendChild(opt);
     });
     renderChips();
@@ -711,23 +515,22 @@
   function renderChips() {
     const host = $("chipFilters");
     host.innerHTML = "";
-    const labels = t("axis_labels");
     const metricMode = isMetricAxisMode();
     for (const [ax, vals] of Object.entries(state.allVals)) {
       if (ax === "metric" && !metricMode) continue;
       const row = document.createElement("div");
       row.className = "chip-row";
       const lbl = document.createElement("span");
-      lbl.className = "chip-label"; lbl.textContent = labels[ax] + ":";
+      lbl.className = "chip-label"; lbl.textContent = AXIS_LABELS[ax] + ":";
       row.appendChild(lbl);
 
       const btnAll = document.createElement("button");
-      btnAll.type = "button"; btnAll.className = "chip-act"; btnAll.textContent = t("all_short");
+      btnAll.type = "button"; btnAll.className = "chip-act"; btnAll.textContent = "Все";
       btnAll.onclick = () => { state.chipState[ax] = new Set(vals); renderAll(); };
       row.appendChild(btnAll);
 
       const btnNone = document.createElement("button");
-      btnNone.type = "button"; btnNone.className = "chip-act"; btnNone.textContent = t("none_short");
+      btnNone.type = "button"; btnNone.className = "chip-act"; btnNone.textContent = "Нет";
       btnNone.onclick = () => { state.chipState[ax] = new Set(); renderAll(); };
       row.appendChild(btnNone);
 
@@ -735,7 +538,7 @@
         const ch = document.createElement("span");
         ch.className = "chip" + (state.chipState[ax].has(v) ? " active" : "");
         ch.textContent = (ax === "metric") ? metricSym(v) : v;
-        if (ax === "metric") ch.title = `${v}: ${METRIC_MAP[v]?.[currentLang] || ""}`;
+        if (ax === "metric") ch.title = `${v}: ${METRIC_MAP[v]?.desc || ""}`;
         ch.onclick = () => {
           if (state.chipState[ax].has(v)) state.chipState[ax].delete(v);
           else state.chipState[ax].add(v);
@@ -751,22 +554,21 @@
   function renderCliChips() {
     const host = $("cliChips");
     host.innerHTML = "";
-    const labels = t("axis_labels");
     for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size"]) {
       const vals = state.cliCatalog[ax];
       const row = document.createElement("div");
       row.className = "chip-row";
       const lbl = document.createElement("span");
-      lbl.className = "chip-label"; lbl.textContent = labels[ax] + ":";
+      lbl.className = "chip-label"; lbl.textContent = AXIS_LABELS[ax] + ":";
       row.appendChild(lbl);
 
       const btnAll = document.createElement("button");
-      btnAll.type = "button"; btnAll.className = "chip-act"; btnAll.textContent = t("all_short");
+      btnAll.type = "button"; btnAll.className = "chip-act"; btnAll.textContent = "Все";
       btnAll.onclick = () => { state.cliSelected[ax] = new Set(vals); renderCliChips(); renderCliPreview(); };
       row.appendChild(btnAll);
 
       const btnNone = document.createElement("button");
-      btnNone.type = "button"; btnNone.className = "chip-act"; btnNone.textContent = t("none_short");
+      btnNone.type = "button"; btnNone.className = "chip-act"; btnNone.textContent = "Нет";
       btnNone.onclick = () => { state.cliSelected[ax] = new Set(); renderCliChips(); renderCliPreview(); };
       row.appendChild(btnNone);
 
@@ -805,11 +607,6 @@
     const jobs = Number($("cliJobs").value);
     if (Number.isFinite(jobs) && jobs > 0) parts.push(`-j ${jobs}`);
 
-    const q = $("cliExtraQuery").value.trim();
-    if (q) parts.push(`-q "${q.replace(/"/g, '\\"')}"`);
-    if ($("cliResume").checked) parts.push("--resume");
-    if ($("cliNestedBlas").checked) parts.push("--allow-nested-blas");
-
     const out = $("cliOutput").value.trim() || "benchmark_results.jsonl";
     parts.push(`-o ${out}`);
     $("cliPreview").textContent = parts.join(" ");
@@ -819,7 +616,7 @@
     const q = $("txtQuery").value;
     const tmode = $("selTrial").value;
     return state.records.filter(r => {
-      for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size", "concurrency_model"]) {
+      for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size"]) {
         if (!state.chipState[ax].has(String(r[ax] ?? ""))) return false;
       }
       if (tmode.startsWith("exact:") && r.trial !== Number(tmode.slice(6))) return false;
@@ -850,39 +647,6 @@
     $("wrapMetric").classList.toggle("hidden", metricMode);
   }
 
-  function applyLanguage() {
-    document.documentElement.lang = currentLang;
-    document.title = t("title");
-    $("btnLangEn").classList.toggle("active", currentLang === "en");
-    $("btnLangRu").classList.toggle("active", currentLang === "ru");
-    document.querySelectorAll("[data-i18n]").forEach(el => {
-      const key = el.getAttribute("data-i18n");
-      if (typeof I18N[currentLang][key] === "string") el.textContent = I18N[currentLang][key];
-    });
-    $("dropzoneText").innerHTML = t("dropzone_html");
-    $("lblBroadcast").innerHTML = t("broadcast_html");
-    const selTable = $("selTable");
-    if (selTable.options.length > 0) selTable.options[0].textContent = t("opt_none");
-    for (const selId of ["selRow", "selCol"]) {
-      const opt = Array.from($(selId).options).find(o => o.value === "solver");
-      if (opt) opt.textContent = t("opt_solver_combined");
-    }
-    const selTrial = $("selTrial");
-    if (selTrial.options.length >= 3) {
-      selTrial.options[0].textContent = t("opt_mean");
-      selTrial.options[1].textContent = t("opt_max");
-      selTrial.options[2].textContent = t("opt_min");
-      for (let i = 3; i < selTrial.options.length; i++) {
-        selTrial.options[i].textContent = t("opt_trial")(selTrial.options[i].value.slice(6));
-      }
-    }
-    renderMetricsRef();
-    renderCliChips();
-    renderCliPreview();
-    if (!state.records.length) $("datasetMeta").textContent = t("no_dataset");
-    else renderAll();
-  }
-
   function renderAll() {
     if (!state.records.length) {
       $("mainContent").style.display = "none";
@@ -892,15 +656,10 @@
     updateModeVisibility();
     renderChips();
 
-    const lastHdr = state.headers[state.headers.length - 1];
-    $("datasetMeta").textContent =
-      t("records_count")(state.records.length) +
-      (lastHdr ? ` | seed=${lastHdr.seed} | jobs=${lastHdr.jobs}/${lastHdr.hardware_concurrency}` : "");
-
     const filtered = getFilteredRecords();
     const metric = $("selMetric").value;
     const tmode = $("selTrial").value;
-    $("matchCount").textContent = t("records_active")(filtered.length, state.records.length);
+    $("matchCount").textContent = `${filtered.length} / ${state.records.length} зап.`;
 
     const tables = renderSliceTables(filtered, metric, tmode);
     state.lastTables = tables;
@@ -949,7 +708,7 @@
           rowSet.add(rk);
           for (const mk of activeMetrics) {
             const key = rk + "||" + mk;
-            if (!buckets.has(key)) buckets.set(key, { recs: [], isBc, cm: r.concurrency_model });
+            if (!buckets.has(key)) buckets.set(key, { recs: [], isBc });
             buckets.get(key).recs.push(r);
           }
         } else if (rowIsMetric && !colIsMetric) {
@@ -957,7 +716,7 @@
           colSet.add(ck);
           for (const mk of activeMetrics) {
             const key = mk + "||" + ck;
-            if (!buckets.has(key)) buckets.set(key, { recs: [], isBc, cm: r.concurrency_model });
+            if (!buckets.has(key)) buckets.set(key, { recs: [], isBc });
             buckets.get(key).recs.push(r);
           }
         } else {
@@ -965,7 +724,7 @@
           const ck = axisVal(r, colAx);
           rowSet.add(rk); colSet.add(ck);
           const key = rk + "||" + ck;
-          if (!buckets.has(key)) buckets.set(key, { recs: [], isBc, cm: r.concurrency_model });
+          if (!buckets.has(key)) buckets.set(key, { recs: [], isBc });
           buckets.get(key).recs.push(r);
         }
       }
@@ -977,9 +736,9 @@
       const grid = rows.map((rk, ri) => cols.map((ck, ci) => {
         const b = buckets.get(rk + "||" + ck);
         const mk = cellMetric(ri, ci);
-        if (!b) return { val: NaN, mk, recs: [], rank: 0, isBc: false, cm: "serial" };
+        if (!b) return { val: NaN, mk, recs: [], rank: 0, isBc: false };
         const vals = b.recs.map(x => x.metrics?.[mk]);
-        return { val: aggTrials(vals, tmode), mk, recs: b.recs, rank: 0, isBc: b.isBc, cm: b.cm };
+        return { val: aggTrials(vals, tmode), mk, recs: b.recs, rank: 0, isBc: b.isBc };
       }));
 
       const bestRef = rows.map(() => cols.map(() => NaN));
@@ -1003,7 +762,7 @@
 
       const mDisp = metricSym(metric);
       const title = (rowIsMetric || colIsMetric)
-        ? (tblAx ? `${tblAx} = ${tk} (${tmode})` : `${t("metrics_table")} (${tmode})`)
+        ? (tblAx ? `${tblAx} = ${tk} (${tmode})` : `Таблица метрик (${tmode})`)
         : (tblAx ? `${tblAx} = ${tk} | ${mDisp} (${tmode})` : `${mDisp} (${tmode})`);
       const tblObj = { title, rowAx, rows, cols, grid, rowIsMetric, colIsMetric };
       outTables.push(tblObj);
@@ -1015,21 +774,18 @@
       wrap.className = "table-wrap";
       const table = document.createElement("table");
 
-      let html = `<thead><tr><th>${(rowAx === "solver" || rowAx === "diag_solver") ? t("th_solver") : rowAx}</th>` + cols.map(c => {
+      let html = `<thead><tr><th>${(rowAx === "solver" || rowAx === "diag_solver") ? "solver (алгоритм + диагонализатор)" : rowAx}</th>` + cols.map(c => {
         const lbl = colIsMetric ? metricSym(c) : c;
-        const tip = colIsMetric ? (METRIC_MAP[c]?.[currentLang] || "") : "";
+        const tip = colIsMetric ? (METRIC_MAP[c]?.desc || "") : "";
         return `<th title="${tip}">${lbl}</th>`;
       }).join("") + `</tr></thead><tbody>`;
       rows.forEach((rk, ri) => {
-        const firstNonEmpty = grid[ri].find(c => c.recs.length > 0);
         const isBaseRow = rk.endsWith(" [baseline]");
         const cleanRk = isBaseRow ? rk.slice(0, -11) : rk;
         const rowDisp = rowIsMetric ? metricSym(cleanRk) : cleanRk;
-        const rowTip = rowIsMetric ? (METRIC_MAP[cleanRk]?.[currentLang] || "") : "";
-        const showConc = !rowIsMetric && (rowAx === "solver" || rowAx === "diag_solver" || rowAx === "algorithm");
+        const rowTip = rowIsMetric ? (METRIC_MAP[cleanRk]?.desc || "") : "";
         html += `<tr><td title="${rowTip}">${rowDisp}` +
-          (isBaseRow ? ` <span class="badge base">${t("baseline")}</span>` : "") +
-          (showConc && firstNonEmpty ? " " + concBadge(firstNonEmpty.cm) : "") + `</td>`;
+          (isBaseRow ? ` <span class="badge base">базовый</span>` : "") + `</td>`;
         cols.forEach((ck, ci) => {
           const cell = grid[ri][ci];
           const bg = useHeat ? heatBg(cell.val, bestRef[ri][ci]) : "";
@@ -1053,7 +809,7 @@
 
       const actions = document.createElement("div");
       actions.className = "table-actions";
-      actions.innerHTML = `<span class="sub">${t("export_table")}</span>`;
+      actions.innerHTML = `<span class="sub">Экспорт таблицы:</span>`;
       const slug = tk ? "_" + tk.replace(/[^a-zA-Z0-9_-]+/g, "_") : "";
       const bCsv = document.createElement("button");
       bCsv.className = "btn";
@@ -1072,7 +828,7 @@
       actions.style.marginTop = "0";
       actions.style.paddingTop = "0";
       actions.style.borderTop = "none";
-      actions.innerHTML = `<span class="sub">${t("export_all_tables")(outTables.length)}</span>`;
+      actions.innerHTML = `<span class="sub">Экспорт всех таблиц (${outTables.length}):</span>`;
       const bAllCsv = document.createElement("button");
       bAllCsv.className = "btn";
       bAllCsv.textContent = "CSV";
@@ -1088,19 +844,18 @@
     const r = recs[0];
     const body = $("drawerBody");
     const metricRows = METRICS.map(m =>
-      `<tr><td title="${m[currentLang]}">${m.sym} (${m.key})</td><td>${fmtVal(m.key, r.metrics?.[m.key])}</td></tr>`
+      `<tr><td title="${m.desc}">${m.sym} (${m.key})</td><td>${fmtVal(m.key, r.metrics?.[m.key])}</td></tr>`
     ).join("");
     body.innerHTML = `
-      <div class="sub" style="margin-bottom:8px;">${t("record_of")(recs.length)}</div>
+      <div class="sub" style="margin-bottom:8px;">Запись 1 из ${recs.length}</div>
       <table class="kv-table">
-        <tr><td>${t("th_solver")}</td><td><strong>${diagSolverKey(r)}</strong></td></tr>
-        <tr><td>matrix</td><td>${r.matrix_kind} (${r.matrix_size}, ${r.dtype})</td></tr>
-        <tr><td>trial / seed</td><td>${r.trial} / ${r.seed}</td></tr>
-        <tr><td>matrix_hash</td><td>${r.matrix_hash || "-"}</td></tr>
-        <tr><td>concurrency</td><td>${concBadge(r.concurrency_model)} (jobs=${r.runner_jobs})</td></tr>
-        <tr><td>status</td><td>${r.status} ${r.error_msg || ""}</td></tr>
+        <tr><td>solver (алгоритм + диагонализатор)</td><td><strong>${diagSolverKey(r)}</strong></td></tr>
+        <tr><td>матрица</td><td>${r.matrix_kind} (${r.matrix_size}, ${r.dtype})</td></tr>
+        <tr><td>запуск / seed</td><td>${r.trial} / ${r.seed}</td></tr>
+        <tr><td>потоки</td><td>${r.runner_jobs}</td></tr>
+        <tr><td>статус</td><td>${r.status} ${r.error_msg || ""}</td></tr>
       </table>
-      <h3 style="font-size:0.86rem; margin:12px 0 6px;">${t("metrics_heading")}</h3>
+      <h3 style="font-size:0.86rem; margin:12px 0 6px;">Метрики</h3>
       <table class="kv-table">${metricRows}</table>`;
     $("drawerBackdrop").classList.add("open");
   }
@@ -1117,7 +872,7 @@
     const tag = isMetricAxisMode() ? "metrics" : $("selMetric").value;
     let out = "";
     for (const tb of tables) {
-      const rowHdr = (tb.rowAx === "solver" || tb.rowAx === "diag_solver" || !tb.rowAx) ? "solver (algorithm + diagonalizer)" : tb.rowAx;
+      const rowHdr = (tb.rowAx === "solver" || tb.rowAx === "diag_solver" || !tb.rowAx) ? "solver (алгоритм + диагонализатор)" : tb.rowAx;
       out += `# ${tb.title}\n${rowHdr},` + tb.cols.join(",") + "\n";
       tb.rows.forEach((rk, ri) => {
         out += rk + "," + tb.cols.map((_, ci) => fmtVal(tb.grid[ri][ci].mk, tb.grid[ri][ci].val)).join(",") + "\n";
@@ -1127,7 +882,7 @@
     downloadText(`svd_slice_${tag}${nameSuffix}.csv`, out);
   }
 
-  // Event wiring
+  // Обработчики событий
   const dz = $("dropzone"), fi = $("fileInput");
   dz.onclick = () => fi.click();
   dz.ondragover = e => { e.preventDefault(); dz.classList.add("drag"); };
@@ -1154,10 +909,8 @@
     .forEach(id => $(id).addEventListener("change", renderAll));
   $("txtQuery").addEventListener("input", renderAll);
 
-  ["cliTrials","cliSeed","cliJobs","cliOutput","cliExtraQuery","cliResume","cliNestedBlas"]
+  ["cliTrials","cliSeed","cliJobs","cliOutput"]
     .forEach(id => $(id).addEventListener("input", renderCliPreview));
-  ["cliResume","cliNestedBlas"]
-    .forEach(id => $(id).addEventListener("change", renderCliPreview));
 
   $("btnAddCliSize").onclick = () => {
     const raw = $("cliCustomSize").value.trim().toLowerCase();
@@ -1174,22 +927,8 @@
     if (e.key === "Enter") { e.preventDefault(); $("btnAddCliSize").click(); }
   });
 
-  $("btnSyncCli").onclick = () => {
-    if (!state.records.length) return;
-    for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size"]) {
-      state.cliSelected[ax] = new Set(state.chipState[ax]);
-    }
-    if (state.trials.length) $("cliTrials").value = state.trials.length;
-    const q = $("txtQuery").value.trim();
-    if (q) $("cliExtraQuery").value = q;
-    renderCliChips();
-    renderCliPreview();
-  };
-
   $("btnCloseDrawer").onclick = () => $("drawerBackdrop").classList.remove("open");
   $("drawerBackdrop").onclick = e => { if (e.target === $("drawerBackdrop")) $("drawerBackdrop").classList.remove("open"); };
-  $("btnCopyCli").onclick = () => navigator.clipboard?.writeText($("cliPreview").textContent);
-  $("btnClear").onclick = () => { state.headers = []; state.records = []; applyLanguage(); };
 
   $("btnSelectAllFilters").onclick = () => {
     const metricMode = isMetricAxisMode();
@@ -1208,17 +947,11 @@
     renderAll();
   };
 
-  function setLang(lang) {
-    currentLang = lang;
-    try { localStorage.setItem("svd_bench_lang", lang); } catch (_) {}
-    applyLanguage();
-  }
-  $("btnLangEn").onclick = () => setLang("en");
-  $("btnLangRu").onclick = () => setLang("ru");
-
   populateMetricSelect();
-  applyLanguage();
+  renderMetricsRef();
+  renderCliChips();
+  renderCliPreview();
 })();
 </script>
 </body>
-</html> 
+</html>

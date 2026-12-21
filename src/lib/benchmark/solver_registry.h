@@ -22,7 +22,6 @@ struct SolverEntry {
   std::string dtype{"double"};
   std::string description;
   bool is_polar{false};
-  ConcurrencyModel concurrency{ConcurrencyModel::Serial};
   std::function<SVDOutput(const Eigen::MatrixXd&)> solve;
 
   std::string key() const { return algorithm + "|" + diagonalizer + "|" + dtype; }
@@ -74,7 +73,6 @@ class SolverRegistry {
   }
 
   void register_polar(const std::string& algo, const std::string& diag,
-                      ConcurrencyModel concurrency,
                       const std::string& description,
                       std::function<SVDOutput(const Eigen::MatrixXd&)> fn) {
     SolverEntry e;
@@ -83,13 +81,12 @@ class SolverRegistry {
     e.dtype = "double";
     e.description = description;
     e.is_polar = true;
-    e.concurrency = concurrency;
     e.solve = std::move(fn);
     index_[e.key()] = entries_.size();
     entries_.push_back(std::move(e));
   }
 
-  void register_baseline(const std::string& algo, ConcurrencyModel concurrency,
+  void register_baseline(const std::string& algo,
                          const std::string& description,
                          std::function<SVDOutput(const Eigen::MatrixXd&)> fn) {
     SolverEntry e;
@@ -98,7 +95,6 @@ class SolverRegistry {
     e.dtype = "double";
     e.description = description;
     e.is_polar = false;
-    e.concurrency = concurrency;
     e.solve = std::move(fn);
     index_[e.key()] = entries_.size();
     entries_.push_back(std::move(e));
@@ -120,10 +116,10 @@ class SolverRegistry {
             const std::string& algo_name, const std::string& polar_label) {
           auto register_one =
               [&]<SVD_Project::DiagonalizationAlgorithm DiagAlg>(
-                  const std::string& diag_name, ConcurrencyModel concurrency,
+                  const std::string& diag_name,
                   const std::string& diag_desc) {
                 reg.register_polar(
-                    algo_name, diag_name, concurrency,
+                    algo_name, diag_name,
                     polar_label + " polar + " + diag_desc,
                     [](const Eigen::MatrixXd& A) -> SVDOutput {
                       SVD_Project::Polar_SVD<Eigen::MatrixXd, PolarAlg, DiagAlg>
@@ -136,23 +132,23 @@ class SolverRegistry {
 
           register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::TridiagDC>(
-              "tridiag_dc", ConcurrencyModel::LapackDiag,
+              "tridiag_dc",
               "Householder tridiagonal D&C (LAPACK dsyevd)");
           register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::SelfAdjointEigen>(
-              "self_adjoint_eigen", ConcurrencyModel::Serial,
+              "self_adjoint_eigen",
               "Eigen::SelfAdjointEigenSolver on H");
           register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::TwoSidedJacobi>(
-              "two_sided_jacobi", ConcurrencyModel::Serial,
+              "two_sided_jacobi",
               "classical two-sided cyclic Jacobi on H");
           register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::CholeskyOneSided>(
-              "cholesky_onesided", ConcurrencyModel::Serial,
+              "cholesky_onesided",
               "pivoted Cholesky & one-sided Jacobi on H");
           register_one.template operator()<
               SVD_Project::DiagonalizationAlgorithm::QDWH_EIG>(
-              "qdwh_eig", ConcurrencyModel::Serial,
+              "qdwh_eig",
               "spectral divide & conquer (QDWH-EIG) on H");
         };
 
@@ -170,7 +166,7 @@ class SolverRegistry {
     // Non-Polar Baselines (diagonalizer = "none")
     // ------------------------------------------------------------------------
     reg.register_baseline(
-        "dgesdd", ConcurrencyModel::LapackInternal,
+        "dgesdd",
         "LAPACK dgesdd (bidiagonal divide & conquer)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           DGESDD_SVD<Eigen::MatrixXd> svd(
@@ -179,7 +175,7 @@ class SolverRegistry {
         });
 
     reg.register_baseline(
-        "dgesvd", ConcurrencyModel::LapackInternal,
+        "dgesvd",
         "LAPACK dgesvd (bidiagonal implicit QR)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           DGESVD_SVD<Eigen::MatrixXd> svd(
@@ -188,7 +184,7 @@ class SolverRegistry {
         });
 
     reg.register_baseline(
-        "dbdsvdx", ConcurrencyModel::LapackInternal,
+        "dbdsvdx",
         "LAPACK dgesvdx/dbdsvdx (bisection & inverse iteration)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           DBDSVDX_SVD<Eigen::MatrixXd> svd(
@@ -197,7 +193,7 @@ class SolverRegistry {
         });
 
     reg.register_baseline(
-        "eigen_jacobi", ConcurrencyModel::Serial,
+        "eigen_jacobi",
         "Eigen::JacobiSVD (two-sided cyclic Jacobi directly on A)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           Eigen::JacobiSVD<Eigen::MatrixXd> svd(

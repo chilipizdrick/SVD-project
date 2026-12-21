@@ -34,8 +34,7 @@ inline std::string current_iso8601_utc() {
   return oss.str();
 }
 
-inline std::string compute_env_fingerprint(int runner_jobs,
-                                           bool blas_pinned) {
+inline std::string compute_env_fingerprint(int runner_jobs, bool blas_pinned) {
   std::ostringstream oss;
 #if defined(__clang__)
   oss << "clang-" << __clang_major__ << "." << __clang_minor__ << "."
@@ -121,8 +120,8 @@ inline std::string serialize_header_jsonl(const RunHeader& h) {
       << "\"seed\":" << h.base_seed << ","
       << "\"jobs\":" << h.jobs << ","
       << "\"hardware_concurrency\":" << h.hardware_concurrency << ","
-      << "\"blas_threads_pinned\":" << (h.blas_threads_pinned ? "true" : "false")
-      << ","
+      << "\"blas_threads_pinned\":"
+      << (h.blas_threads_pinned ? "true" : "false") << ","
       << "\"env_fingerprint\":\"" << json_escape(h.env_fingerprint) << "\","
       << "\"query\":\"" << json_escape(h.query) << "\""
       << "}";
@@ -142,13 +141,9 @@ inline std::string serialize_record_jsonl(const BenchmarkRecord& r) {
       << "\"dtype\":\"" << json_escape(r.coord.dtype) << "\","
       << "\"trial\":" << r.coord.trial << ","
       << "\"seed\":" << r.seed << ","
-      << "\"matrix_hash\":\"" << json_escape(r.matrix_hash) << "\","
-      << "\"concurrency_model\":\"" << to_string(r.concurrency) << "\","
-      << "\"internally_parallel\":"
-      << (r.internally_parallel ? "true" : "false") << ","
       << "\"runner_jobs\":" << r.runner_jobs << ","
-      << "\"blas_threads_pinned\":" << (r.blas_threads_pinned ? "true" : "false")
-      << ","
+      << "\"blas_threads_pinned\":"
+      << (r.blas_threads_pinned ? "true" : "false") << ","
       << "\"status\":\"" << to_string(r.status) << "\","
       << "\"error_msg\":\"" << json_escape(r.error_msg) << "\","
       << "\"has_ground_truth\":" << (r.has_ground_truth ? "true" : "false")
@@ -161,16 +156,17 @@ inline std::string serialize_record_jsonl(const BenchmarkRecord& r) {
       << "\"delta\":" << json_double(r.metrics.delta) << ","
       << "\"Delta\":" << json_double(r.metrics.Delta) << ","
       << "\"sigma_min\":" << json_double(r.metrics.sigma_min) << ","
-      << "\"sigma_max\":" << json_double(r.metrics.sigma_max)
-      << "}}";
+      << "\"sigma_max\":" << json_double(r.metrics.sigma_max) << "}}";
   return oss.str();
 }
 
-// Minimal, fast JSON object parser tailored to our flat/1-level-nested JSONL records
+// Minimal, fast JSON object parser tailored to our flat/1-level-nested JSONL
+// records
 namespace json_detail {
 
 inline void skip_ws(const std::string& s, size_t& i) {
-  while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n'))
+  while (i < s.size() &&
+         (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n'))
     ++i;
 }
 
@@ -184,15 +180,33 @@ inline std::string parse_string(const std::string& s, size_t& i) {
     if (c == '\\' && i < s.size()) {
       char e = s[i++];
       switch (e) {
-        case '"': out.push_back('"'); break;
-        case '\\': out.push_back('\\'); break;
-        case '/': out.push_back('/'); break;
-        case 'b': out.push_back('\b'); break;
-        case 'f': out.push_back('\f'); break;
-        case 'n': out.push_back('\n'); break;
-        case 'r': out.push_back('\r'); break;
-        case 't': out.push_back('\t'); break;
-        default: out.push_back(e); break;
+        case '"':
+          out.push_back('"');
+          break;
+        case '\\':
+          out.push_back('\\');
+          break;
+        case '/':
+          out.push_back('/');
+          break;
+        case 'b':
+          out.push_back('\b');
+          break;
+        case 'f':
+          out.push_back('\f');
+          break;
+        case 'n':
+          out.push_back('\n');
+          break;
+        case 'r':
+          out.push_back('\r');
+          break;
+        case 't':
+          out.push_back('\t');
+          break;
+        default:
+          out.push_back(e);
+          break;
       }
     } else {
       out.push_back(c);
@@ -212,7 +226,8 @@ inline std::string parse_raw_token(const std::string& s, size_t& i) {
       char c = s[i++];
       if (c == '"' && (i < 2 || s[i - 2] != '\\')) in_str = !in_str;
       if (!in_str) {
-        if (c == '{') ++depth;
+        if (c == '{')
+          ++depth;
         else if (c == '}') {
           --depth;
           if (depth == 0) break;
@@ -229,7 +244,8 @@ inline std::string parse_raw_token(const std::string& s, size_t& i) {
   return s.substr(start, i - start);
 }
 
-inline std::map<std::string, std::string> parse_flat_object(const std::string& s) {
+inline std::map<std::string, std::string> parse_flat_object(
+    const std::string& s) {
   std::map<std::string, std::string> kv;
   size_t i = 0;
   skip_ws(s, i);
@@ -263,7 +279,8 @@ inline double parse_double_or_nan(const std::string& s) {
 
 }  // namespace json_detail
 
-inline std::optional<BenchmarkRecord> parse_record_jsonl(const std::string& line) {
+inline std::optional<BenchmarkRecord> parse_record_jsonl(
+    const std::string& line) {
   auto kv = json_detail::parse_flat_object(line);
   auto rt = kv.find("record_type");
   if (rt == kv.end() || rt->second != "result") return std::nullopt;
@@ -280,11 +297,11 @@ inline std::optional<BenchmarkRecord> parse_record_jsonl(const std::string& line
   r.coord.dtype = kv.count("dtype") ? kv["dtype"] : "double";
   r.coord.trial = kv.count("trial") ? std::stoi(kv["trial"]) : 0;
   if (kv.count("seed") && !kv["seed"].empty()) {
-    try { r.seed = std::stoull(kv["seed"]); } catch (...) {}
+    try {
+      r.seed = std::stoull(kv["seed"]);
+    } catch (...) {
+    }
   }
-  r.matrix_hash = kv["matrix_hash"];
-  r.concurrency = concurrency_from_string(kv["concurrency_model"]);
-  r.internally_parallel = (kv["internally_parallel"] == "true");
   r.runner_jobs = kv.count("runner_jobs") ? std::stoi(kv["runner_jobs"]) : 1;
   r.blas_threads_pinned = (kv["blas_threads_pinned"] == "true");
   r.status = status_from_string(kv["status"]);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <lapacke.h>
+
 #include <Eigen/SVD>
 
 /**
@@ -21,7 +22,8 @@ class DBDSVDX_SVD : public Eigen::SVDBase<DBDSVDX_SVD<_MatrixType>> {
   DBDSVDX_SVD() = default;
   DBDSVDX_SVD(const MatrixType& matrix, unsigned int computationOptions);
 
-  DBDSVDX_SVD& compute(const MatrixType& matrix, unsigned int computationOptions);
+  DBDSVDX_SVD& compute(const MatrixType& matrix,
+                       unsigned int computationOptions);
 };
 
 template <typename _MatrixType>

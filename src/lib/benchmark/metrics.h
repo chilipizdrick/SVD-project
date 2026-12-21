@@ -3,47 +3,10 @@
 #include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
-#include <cstring>
-#include <iomanip>
-#include <limits>
-#include <sstream>
-#include <string>
 
 #include "types.h"
 
 namespace SVD_Project::Benchmark {
-
-inline uint64_t fnv1a_update(uint64_t hash, const void* data, size_t len) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < len; ++i) {
-    hash ^= static_cast<uint64_t>(bytes[i]);
-    hash *= 1099511628211ULL;
-  }
-  return hash;
-}
-
-inline std::string hash_matrix_instance(const Eigen::MatrixXd& A,
-                                        const Eigen::VectorXd& S_true,
-                                        bool has_ground_truth) {
-  uint64_t h = 14695981039346656037ULL;
-  int64_t rows = A.rows();
-  int64_t cols = A.cols();
-  h = fnv1a_update(h, &rows, sizeof(rows));
-  h = fnv1a_update(h, &cols, sizeof(cols));
-  if (A.size() > 0) {
-    h = fnv1a_update(h, A.data(), static_cast<size_t>(A.size()) * sizeof(double));
-  }
-  uint8_t gt_flag = has_ground_truth ? 1 : 0;
-  h = fnv1a_update(h, &gt_flag, sizeof(gt_flag));
-  if (has_ground_truth && S_true.size() > 0) {
-    h = fnv1a_update(h, S_true.data(),
-                     static_cast<size_t>(S_true.size()) * sizeof(double));
-  }
-  std::ostringstream oss;
-  oss << std::hex << std::setfill('0') << std::setw(16) << h;
-  return oss.str();
-}
 
 inline void evaluate_svd_metrics(const MatrixInstance& inst,
                                  const SVDOutput& out, double time_ms,

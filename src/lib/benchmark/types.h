@@ -14,34 +14,6 @@ namespace SVD_Project::Benchmark {
 inline constexpr int kSchemaVersion = 1;
 inline constexpr int kMetricsSchemaVersion = 2;
 
-enum class ConcurrencyModel {
-  Serial = 0,          // Pure single-threaded implementation
-  LapackInternal = 1,  // Externally parallelized via LAPACK/BLAS/OpenMP
-  LapackDiag = 2       // Single-threaded polar phase + LAPACK diagonalizer
-};
-
-inline std::string to_string(ConcurrencyModel m) {
-  switch (m) {
-    case ConcurrencyModel::Serial:
-      return "serial";
-    case ConcurrencyModel::LapackInternal:
-      return "lapack_internal";
-    case ConcurrencyModel::LapackDiag:
-      return "lapack_diag";
-  }
-  return "serial";
-}
-
-inline ConcurrencyModel concurrency_from_string(const std::string& s) {
-  if (s == "lapack_internal") return ConcurrencyModel::LapackInternal;
-  if (s == "lapack_diag") return ConcurrencyModel::LapackDiag;
-  return ConcurrencyModel::Serial;
-}
-
-inline bool is_internally_parallel(ConcurrencyModel m) {
-  return m != ConcurrencyModel::Serial;
-}
-
 enum class RunStatus { Ok = 0, Failed = 1, NonFinite = 2, Unsupported = 3 };
 
 inline std::string to_string(RunStatus s) {
@@ -131,7 +103,8 @@ struct MetricInfo {
   std::string label;
   std::string unit;
   bool lower_is_better{true};
-  bool directional{true};  // false for neutral descriptors like sigma_min, sigma_max
+  bool directional{
+      true};  // false for neutral descriptors like sigma_min, sigma_max
 };
 
 inline const std::vector<MetricInfo>& all_metrics_info() {
@@ -188,23 +161,28 @@ struct MetricValues {
 
   void set(const std::string& raw_key, double val) {
     std::string key = canonical_metric_key(raw_key);
-    if (key == "time_ms") time_ms = val;
-    else if (key == "omega_U") omega_U = val;
-    else if (key == "omega_V") omega_V = val;
-    else if (key == "rho") rho = val;
-    else if (key == "delta") delta = val;
-    else if (key == "Delta") Delta = val;
-    else if (key == "sigma_min") sigma_min = val;
-    else if (key == "sigma_max") sigma_max = val;
+    if (key == "time_ms")
+      time_ms = val;
+    else if (key == "omega_U")
+      omega_U = val;
+    else if (key == "omega_V")
+      omega_V = val;
+    else if (key == "rho")
+      rho = val;
+    else if (key == "delta")
+      delta = val;
+    else if (key == "Delta")
+      Delta = val;
+    else if (key == "sigma_min")
+      sigma_min = val;
+    else if (key == "sigma_max")
+      sigma_max = val;
   }
 };
 
 struct BenchmarkRecord {
   TestCoord coord;
   uint64_t seed{0};
-  std::string matrix_hash;
-  ConcurrencyModel concurrency{ConcurrencyModel::Serial};
-  bool internally_parallel{false};
   int runner_jobs{1};
   bool blas_threads_pinned{false};
   RunStatus status{RunStatus::Ok};
@@ -218,7 +196,6 @@ struct MatrixInstance {
   Eigen::VectorXd S_true;
   bool has_ground_truth{false};
   uint64_t seed{0};
-  std::string matrix_hash;
 };
 
 struct SVDOutput {
