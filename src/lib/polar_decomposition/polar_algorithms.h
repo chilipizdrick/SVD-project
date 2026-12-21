@@ -74,6 +74,9 @@ struct PolarDecomposition {
         break;
       case PolarAlgorithm::Haghani: {
         auto res = haghani::hspolar(A, /*scaling=*/true);
+        if (res.status == "llt_failed" || res.status == "failed") {
+          res = haghani::hspolar(A, /*scaling=*/false);
+        }
         Q = std::move(res.Q);
         H = std::move(res.H);
         break;

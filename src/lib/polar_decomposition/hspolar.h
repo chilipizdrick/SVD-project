@@ -42,6 +42,11 @@ HSPolarResult<MatrixType> hspolar(
   Index m = A.rows();
   Index n = A.cols();
 
+  RealScalar norm_F = A.norm();
+  if (norm_F == RealScalar(0)) {
+    return {MatrixType::Identity(m, n), MatrixType::Zero(n, n), "converged", 0};
+  }
+
   if (m < n) {  // Section 2: m < n applied to A*
     auto res_adj = hspolar(MatrixType(A.adjoint()), scaling, tau_step, tau_orth,
                            tau_res, K_max, eta);
@@ -50,8 +55,6 @@ HSPolarResult<MatrixType> hspolar(
     return {Q, H, res_adj.status, res_adj.iters};
   }
 
-  RealScalar norm_F = A.norm();
-  if (norm_F == RealScalar(0)) norm_F = RealScalar(1.0);
   RealScalar norm_1 = A.colwise().template lpNorm<1>().maxCoeff();
   if (norm_1 == RealScalar(0)) norm_1 = RealScalar(1.0);
 
@@ -80,8 +83,16 @@ HSPolarResult<MatrixType> hspolar(
         RealScalar gamma = (tr_G > RealScalar(0) && inv_sq > RealScalar(0))
                                ? std::pow(inv_sq / tr_G, RealScalar(0.25))
                                : RealScalar(1.0);
-        X *= gamma;
-        G *= (gamma * gamma);
+        RealScalar norm_1_G = G.colwise().template lpNorm<1>().maxCoeff();
+        RealScalar max_g_scaled =
+            std::pow(Eigen::NumTraits<RealScalar>::epsilon(), RealScalar(-0.25));
+        if (!std::isfinite(gamma) ||
+            !(gamma * gamma * norm_1_G <= max_g_scaled)) {
+          scale = false;
+        } else {
+          X *= gamma;
+          G *= (gamma * gamma);
+        }
       }
     }
 
@@ -130,11 +141,10 @@ HSPolarResult<MatrixType> hspolar(
       (A - Q_hat * H_hat).colwise().template lpNorm<1>().maxCoeff();
   bool res_ok = (res_err / norm_1) <= tau_res;
 
-  std::string status = llt_failed
-                           ? "llt_failed"
-                           : ((converged && res_ok)
-                                  ? "converged"
-                                  : (!converged ? "max_iterations" : "failed"));
+  std::string status =
+      llt_failed ? "llt_failed"
+                 : (!res_ok ? "failed"
+                            : (converged ? "converged" : "max_iterations"));
 
   return {Q_hat, H_hat, status, iters};
 }
