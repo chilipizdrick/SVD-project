@@ -1,15 +1,20 @@
 #pragma once
 
 #include <Eigen/Dense>
-#include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
-#include <tuple>
-#include <vector>
 
 namespace SVD_Project::Benchmark {
+
+inline std::string to_lower_copy(std::string s) {
+  for (char& ch : s) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return s;
+}
 
 inline constexpr int kSchemaVersion = 1;
 inline constexpr int kMetricsSchemaVersion = 2;
@@ -28,13 +33,6 @@ inline std::string to_string(RunStatus s) {
       return "unsupported";
   }
   return "failed";
-}
-
-inline RunStatus status_from_string(const std::string& s) {
-  if (s == "ok") return RunStatus::Ok;
-  if (s == "non_finite") return RunStatus::NonFinite;
-  if (s == "unsupported") return RunStatus::Unsupported;
-  return RunStatus::Failed;
 }
 
 struct MatrixSize {
@@ -82,59 +80,7 @@ struct TestCoord {
   MatrixSize size;
   std::string dtype{"double"};
   int trial{0};
-
-  std::string coord_key() const {
-    return algorithm + "|" + diagonalizer + "|" + matrix_kind + "|" +
-           size.label() + "|" + dtype + "|" + std::to_string(trial);
-  }
-
-  std::string solver_key() const {
-    if (diagonalizer == "none" || diagonalizer.empty()) return algorithm;
-    return algorithm + "/" + diagonalizer;
-  }
-
-  std::string problem_key() const {
-    return matrix_kind + " (" + size.label() + ")";
-  }
 };
-
-struct MetricInfo {
-  std::string key;
-  std::string label;
-  std::string unit;
-  bool lower_is_better{true};
-  bool directional{
-      true};  // false for neutral descriptors like sigma_min, sigma_max
-};
-
-inline const std::vector<MetricInfo>& all_metrics_info() {
-  static const std::vector<MetricInfo> kMetrics = {
-      {"time_ms", "Time (ms)", "ms", true, true},
-      {"omega_U", "omega_U", "", true, true},
-      {"omega_V", "omega_V", "", true, true},
-      {"rho", "rho", "", true, true},
-      {"delta", "delta", "", true, true},
-      {"Delta", "Delta", "", true, true},
-      {"sigma_min", "sigma_min", "", true, false},
-      {"sigma_max", "sigma_max", "", true, false},
-  };
-  return kMetrics;
-}
-
-inline std::string canonical_metric_key(const std::string& key) {
-  if (key == "recon_rho") return "rho";
-  if (key == "rel_err_s") return "delta";
-  if (key == "abs_err_s") return "Delta";
-  return key;
-}
-
-inline std::optional<MetricInfo> find_metric_info(const std::string& key) {
-  std::string ck = canonical_metric_key(key);
-  for (const auto& m : all_metrics_info()) {
-    if (m.key == ck) return m;
-  }
-  return std::nullopt;
-}
 
 struct MetricValues {
   double time_ms{std::numeric_limits<double>::quiet_NaN()};
@@ -145,56 +91,19 @@ struct MetricValues {
   double Delta{std::numeric_limits<double>::quiet_NaN()};
   double sigma_min{std::numeric_limits<double>::quiet_NaN()};
   double sigma_max{std::numeric_limits<double>::quiet_NaN()};
-
-  double get(const std::string& raw_key) const {
-    std::string key = canonical_metric_key(raw_key);
-    if (key == "time_ms") return time_ms;
-    if (key == "omega_U") return omega_U;
-    if (key == "omega_V") return omega_V;
-    if (key == "rho") return rho;
-    if (key == "delta") return delta;
-    if (key == "Delta") return Delta;
-    if (key == "sigma_min") return sigma_min;
-    if (key == "sigma_max") return sigma_max;
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-
-  void set(const std::string& raw_key, double val) {
-    std::string key = canonical_metric_key(raw_key);
-    if (key == "time_ms")
-      time_ms = val;
-    else if (key == "omega_U")
-      omega_U = val;
-    else if (key == "omega_V")
-      omega_V = val;
-    else if (key == "rho")
-      rho = val;
-    else if (key == "delta")
-      delta = val;
-    else if (key == "Delta")
-      Delta = val;
-    else if (key == "sigma_min")
-      sigma_min = val;
-    else if (key == "sigma_max")
-      sigma_max = val;
-  }
 };
 
 struct BenchmarkRecord {
   TestCoord coord;
   uint64_t seed{0};
-  int runner_jobs{1};
-  bool blas_threads_pinned{false};
   RunStatus status{RunStatus::Ok};
   std::string error_msg;
-  bool has_ground_truth{false};
   MetricValues metrics;
 };
 
 struct MatrixInstance {
   Eigen::MatrixXd A;
   Eigen::VectorXd S_true;
-  bool has_ground_truth{false};
   uint64_t seed{0};
 };
 

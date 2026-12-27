@@ -8,10 +8,11 @@
   in {
     devShells = forEachSystem (system: let
       pkgs = nixpkgs.legacyPackages.${system};
-      pythonEnv = pkgs.python3.withPackages (ps: [
-        ps.matplotlib
-        ps.pyqt6
-      ]);
+      # Legacy Python GUI dependency (used by legacy/benchmarks/compare_csv.py)
+      # pythonEnv = pkgs.python3.withPackages (ps: [
+      #   ps.matplotlib
+      #   ps.pyqt6
+      # ]);
     in {
       default = pkgs.mkShell.override {stdenv = pkgs.llvmPackages.stdenv;} {
         nativeBuildInputs = [
@@ -21,14 +22,14 @@
           pkgs.pkg-config
           pkgs.clang-tools
 
-          pythonEnv
+          # pythonEnv
 
           (pkgs.writeShellScriptBin "build" ''cmake -B build -G "Ninja" && cmake --build build'')
         ];
         buildInputs = [
           pkgs.lapack
           pkgs.eigen
-          pkgs.boost
+          # pkgs.boost
         ];
       };
     });

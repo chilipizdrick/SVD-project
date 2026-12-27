@@ -15,31 +15,28 @@
 
 namespace SVD_Project::Benchmark {
 
-inline uint64_t fnv1a_update(uint64_t hash, const void* data, size_t len) {
-  const auto* bytes = static_cast<const uint8_t*>(data);
-  for (size_t i = 0; i < len; ++i) {
-    hash ^= static_cast<uint64_t>(bytes[i]);
-    hash *= 1099511628211ULL;
-  }
-  return hash;
-}
-
-inline uint64_t splitmix64(uint64_t x) {
-  x += 0x9e3779b97f4a7c15ULL;
-  x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
-  x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
-  return x ^ (x >> 31);
-}
-
 inline uint64_t derive_instance_seed(uint64_t base_seed,
                                      const std::string& kind, int m, int n,
                                      int trial) {
-  uint64_t h = fnv1a_update(14695981039346656037ULL, kind.data(), kind.size());
-  uint64_t combined = splitmix64(base_seed ^ h);
-  combined = splitmix64(combined ^ (static_cast<uint64_t>(m) << 32) ^
-                        static_cast<uint64_t>(n));
-  combined = splitmix64(combined ^ static_cast<uint64_t>(trial + 1));
-  return combined;
+  std::vector<uint32_t> data;
+  data.reserve(5 + kind.size());
+  data.push_back(static_cast<uint32_t>(base_seed));
+  data.push_back(static_cast<uint32_t>(base_seed >> 32));
+  data.push_back(static_cast<uint32_t>(m));
+  data.push_back(static_cast<uint32_t>(n));
+  data.push_back(static_cast<uint32_t>(trial));
+  for (unsigned char ch : kind) data.push_back(ch);
+
+  std::seed_seq seq(data.begin(), data.end());
+  uint32_t out[2];
+  seq.generate(out, out + 2);
+  return (static_cast<uint64_t>(out[1]) << 32) | out[0];
+}
+
+inline std::mt19937_64 make_rng(uint64_t seed, uint32_t stream = 0) {
+  std::seed_seq seq{static_cast<uint32_t>(seed),
+                    static_cast<uint32_t>(seed >> 32), stream};
+  return std::mt19937_64(seq);
 }
 
 inline void clamp_min_entries(Eigen::MatrixXd& A) {
@@ -79,7 +76,7 @@ inline MatrixInstance build_from_spectrum(int m, int n,
   Eigen::VectorXd S_true = S_true_in;
   std::sort(S_true.data(), S_true.data() + p, std::greater<double>());
 
-  std::mt19937_64 rng(seed);
+  auto rng = make_rng(seed);
   Eigen::MatrixXd U = generate_orthogonal_matrix(m, rng);
   Eigen::MatrixXd V = generate_orthogonal_matrix(n, rng);
 
@@ -87,7 +84,6 @@ inline MatrixInstance build_from_spectrum(int m, int n,
   inst.A = U.leftCols(p) * S_true.asDiagonal() * V.leftCols(p).transpose();
   clamp_min_entries(inst.A);
   inst.S_true = std::move(S_true);
-  inst.has_ground_truth = true;
   inst.seed = seed;
   return inst;
 }
@@ -96,7 +92,7 @@ inline MatrixInstance build_graded_spiked_instance(
     int m, int n, const std::vector<int>& block_cols, Eigen::VectorXd S,
     uint64_t seed) {
   int p = std::min(m, n);
-  std::mt19937_64 rng(seed);
+  auto rng = make_rng(seed);
 
   // Block-orthogonal U_graded (m x p) so each cluster's rows live at its own
   // scale without O(eps * sigma_max) entry contamination, then randomly
@@ -127,7 +123,6 @@ inline MatrixInstance build_graded_spiked_instance(
   // O(1e-6) and preserve exact relative precision.
   std::sort(S.data(), S.data() + p, std::greater<double>());
   inst.S_true = std::move(S);
-  inst.has_ground_truth = true;
   inst.seed = seed;
   return inst;
 }
@@ -135,7 +130,6 @@ inline MatrixInstance build_graded_spiked_instance(
 struct MatrixFamilyEntry {
   std::string name;
   std::string description;
-  bool has_ground_truth{false};
   std::function<MatrixInstance(int m, int n, int trial, int total_trials,
                                uint64_t seed)>
       generator;
@@ -165,7 +159,8 @@ class MatrixRegistry {
 
   void register_family(MatrixFamilyEntry entry) {
     auto generate = std::move(entry.generator);
-    entry.generator = [generate](int m, int n, int trial, int total, uint64_t seed) {
+    entry.generator = [generate](int m, int n, int trial, int total,
+                                 uint64_t seed) {
       if (m <= 0 || n <= 0)
         throw std::invalid_argument("Matrix dimensions must be positive");
       return generate(m, n, trial, total, seed);
@@ -181,39 +176,10 @@ class MatrixRegistry {
   static MatrixRegistry create_default() {
     MatrixRegistry reg;
 
-    // 1. Twin Mega-Clusters
-    reg.register_family(
-        {"twin_clusters",
-         "Two mega-clusters: half at 1.0 + 1e-14, half at 1.0", true,
-         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
-           int p = std::min(m, n);
-           Eigen::VectorXd S(p);
-           int half = p / 2;
-           for (int i = 0; i < half; ++i) S(i) = 1.0 + 1e-14;
-           for (int i = half; i < p; ++i) S(i) = 1.0;
-           return build_from_spectrum(m, n, S, seed);
-         }});
-
-    // 2. 10 Tight Clusters
-    reg.register_family(
-        {"tight_10_clusters",
-         "10 tight clusters around 1.0 (delta=1e-15, spacing=1e-14)", true,
-         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
-           int p = std::min(m, n);
-           Eigen::VectorXd S(p);
-           for (int i = 0; i < p; ++i) {
-             int cid = i % 10;
-             double base = 1.0 + cid * 1e-14;
-             double intra = (i / 10) * 1e-15;
-             S(i) = base + intra;
-           }
-           return build_from_spectrum(m, n, S, seed);
-         }});
-
-    // 3. Wide Dynamic Range (10^-9 to 10^+9)
+    // 1. Wide Dynamic Range (10^-9 to 10^+9)
     reg.register_family(
         {"wide_hdr", "Log-spaced spectrum from 1e-9 to 1e+9 (cond ~ 1e18)",
-         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
            Eigen::VectorXd S(p);
            for (int i = 0; i < p; ++i) {
@@ -223,113 +189,20 @@ class MatrixRegistry {
            return build_from_spectrum(m, n, S, seed);
          }});
 
-    // 4. Golub Integer Matrix (A = L * U with integer entries)
-    reg.register_family(
-        {"golub_int", "Golub integer matrix A = L*U (unit triangular in [-10,10])",
-         false, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
-           int p = std::min(m, n);
-           std::mt19937_64 rng(seed);
-           std::uniform_int_distribution<int> dist(-10, 10);
-           Eigen::MatrixXd L = Eigen::MatrixXd::Zero(m, p);
-           Eigen::MatrixXd U = Eigen::MatrixXd::Zero(p, n);
-           for (int i = 0; i < m; ++i) {
-             for (int j = 0; j < p; ++j) {
-               if (i == j) L(i, j) = 1.0;
-               else if (i > j) L(i, j) = static_cast<double>(dist(rng));
-             }
-           }
-           for (int i = 0; i < p; ++i) {
-             for (int j = 0; j < n; ++j) {
-               if (i == j) U(i, j) = 1.0;
-               else if (j > i) U(i, j) = static_cast<double>(dist(rng));
-             }
-           }
-           MatrixInstance inst;
-           inst.A = L * U;
-           clamp_min_entries(inst.A);
-           inst.has_ground_truth = false;
-           inst.seed = seed;
-           return inst;
-         }});
-
-    // 6. Kahan Matrix
-    reg.register_family(
-        {"kahan", "Kahan upper-triangular matrix (theta in [1.10, 1.28])",
-         false, [](int m, int n, int trial, int total, uint64_t seed) {
-           int p = std::min(m, n);
-           double frac =
-               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
-           double theta = 1.10 + 0.18 * frac;
-           double s = std::sin(theta);
-           double c = std::cos(theta);
-           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
-           for (int i = 0; i < p; ++i) {
-             double scale = std::pow(s, i);
-             A(i, i) = scale;
-             for (int j = i + 1; j < n; ++j) A(i, j) = -c * scale;
-           }
-           clamp_min_entries(A);
-           MatrixInstance inst;
-           inst.A = std::move(A);
-           inst.has_ground_truth = false;
-           inst.seed = seed;
-           return inst;
-         }});
-
-    // 7. Hilbert / Cauchy Matrix
-    reg.register_family(
-        {"hilbert", "Hilbert-Cauchy matrix 1/(i+j+alpha), alpha in [0.5, 1.4]",
-         false, [](int m, int n, int trial, int total, uint64_t seed) {
-           double frac =
-               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
-           double alpha = 0.5 + 0.9 * frac;
-           Eigen::MatrixXd A(m, n);
-           for (int i = 0; i < m; ++i) {
-             for (int j = 0; j < n; ++j) {
-               A(i, j) = 1.0 / (static_cast<double>(i + j) + alpha);
-             }
-           }
-           clamp_min_entries(A);
-           MatrixInstance inst;
-           inst.A = std::move(A);
-           inst.has_ground_truth = false;
-           inst.seed = seed;
-           return inst;
-         }});
-
-    // 7. Golub-Kahan Bidiagonal
-    reg.register_family(
-        {"golub_kahan", "Golub-Kahan bidiagonal (diag in [0.38, 0.62], superdiag=1)",
-         false, [](int m, int n, int trial, int total, uint64_t seed) {
-           int p = std::min(m, n);
-           double frac =
-               (total > 1) ? static_cast<double>(trial) / (total - 1) : 0.5;
-           double d = 0.38 + (0.62 - 0.38) * frac;
-           Eigen::MatrixXd A = Eigen::MatrixXd::Zero(m, n);
-           for (int i = 0; i < p; ++i) {
-             A(i, i) = d;
-             if (i < n - 1) A(i, i + 1) = 1.0;
-           }
-           clamp_min_entries(A);
-           MatrixInstance inst;
-           inst.A = std::move(A);
-           inst.has_ground_truth = false;
-           inst.seed = seed;
-           return inst;
-         }});
-
-    // 10. Clustered High Dynamic Range (10^-6 to 10^+6, delta 1e-15..1e-10, spacing 1e-10..1e+2)
+    // 2. Clustered High Dynamic Range (10^-6 to 10^+6, delta 1e-15..1e-10,
+    // spacing 1e-10..1e+2)
     reg.register_family(
         {"clustered_hdr",
-         "Clustered HDR 1e-6..1e6 (internal delta 1e-15..1e-10, spacing 1e-10..1e2)",
-         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+         "Clustered HDR 1e-6..1e6 (internal delta 1e-15..1e-10, spacing "
+         "1e-10..1e2)",
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
            const std::vector<double> centers = {
-               1e-6,        1e-6 + 1e-10, 1e-4, 1e-2, 1.0,
+               1e-6,        1e-6 + 1e-10, 1e-4, 1e-2,  1.0,
                1.0 + 1e-10, 1.0 + 1e-4,   2.0,  102.0, 1e6};
-           const std::vector<double> deltas = {
-               1e-15, 1e-14, 1e-13, 1e-12, 1e-15,
-               1e-13, 1e-11, 1e-10, 1e-10, 1e-10};
+           const std::vector<double> deltas = {1e-15, 1e-14, 1e-13, 1e-12,
+                                               1e-15, 1e-13, 1e-11, 1e-10,
+                                               1e-10, 1e-10};
            int K = static_cast<int>(centers.size());
            Eigen::VectorXd S(p);
            int cur = 0;
@@ -339,8 +212,9 @@ class MatrixRegistry {
              double C_k = centers[k];
              double delta = deltas[k];
              for (int j = 0; j < n_k; ++j) {
-               double rel =
-                   (n_k > 1) ? (static_cast<double>(j) / (n_k - 1)) * delta : 0.0;
+               double rel = (n_k > 1)
+                                ? (static_cast<double>(j) / (n_k - 1)) * delta
+                                : 0.0;
                S(cur + j) = C_k * (1.0 + rel);
              }
              cur += n_k;
@@ -348,12 +222,13 @@ class MatrixRegistry {
            return build_from_spectrum(m, n, S, seed);
          }});
 
-    // 11. Random Uniform Spectrum
+    // 3. Random Uniform Spectrum
     reg.register_family(
-        {"random_uniform", "Uniform singular values in [1.0, 100.0] with Haar U, V",
-         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+        {"random_uniform",
+         "Uniform singular values in [1.0, 100.0] with Haar U, V",
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
-           std::mt19937_64 rng(splitmix64(seed ^ 0x55aa55aaULL));
+           auto rng = make_rng(seed, 1);
            std::uniform_real_distribution<double> dist(1.0, 100.0);
            Eigen::VectorXd S(p);
            for (int i = 0; i < p; ++i) S(i) = dist(rng);
@@ -363,20 +238,22 @@ class MatrixRegistry {
            }
            return build_from_spectrum(m, n, S, seed);
          }});
-    
-    // 10. Spiked Equal Clusters (graded block-orthogonal U + dominant 1e10 spike
-    //     + 4 large exact-multiplicity plateaus in 2 near-touching pairs, cond ~ 1e15)
+
+    // 4. Spiked Equal Clusters (graded block-orthogonal U + dominant 1e10 spike
+    //     + 4 large exact-multiplicity plateaus in 2 near-touching pairs, cond
+    //     ~ 1e15)
     reg.register_family(
         {"spiked_clusters",
-         "Graded spiked clusters: 1e10 spike + twin exact plateaus {1+1e-12, 1} & {1e-5(1+1e-8), 1e-5} (cond=1e15)",
-         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+         "Graded spiked clusters: 1e10 spike + twin exact plateaus {1+1e-12, "
+         "1} & {1e-5(1+1e-8), 1e-5} (cond=1e15)",
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
            Eigen::VectorXd S(p);
            if (p > 0) {
              S(0) = 1e10;
            }
-           const std::vector<double> plateaus = {
-               1.0 + 1e-12, 1.0, 1e-5 * (1.0 + 1e-8), 1e-5};
+           const std::vector<double> plateaus = {1.0 + 1e-12, 1.0,
+                                                 1e-5 * (1.0 + 1e-8), 1e-5};
            int rem = std::max(0, p - 1);
            int K = static_cast<int>(plateaus.size());
 
@@ -396,14 +273,17 @@ class MatrixRegistry {
                                                seed);
          }});
 
-    // 31. Spiked Noisy Clusters (graded block-orthogonal U + jittered ~1e10 spike
-    //     + 4 large tight noisy clusters with randomized centers & intra-cluster noise)
+    // 5. Spiked Noisy Clusters (graded block-orthogonal U + jittered ~1e10
+    // spike
+    //     + 4 large tight noisy clusters with randomized centers &
+    //     intra-cluster noise)
     reg.register_family(
         {"spiked_clusters_noisy",
-         "Graded spiked noisy clusters: ~1e10 spike + 4 randomized tight noisy clusters around {1, 1e-5} (cond~1e15)",
-         true, [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
+         "Graded spiked noisy clusters: ~1e10 spike + 4 randomized tight noisy "
+         "clusters around {1, 1e-5} (cond~1e15)",
+         [](int m, int n, int /*trial*/, int /*total*/, uint64_t seed) {
            int p = std::min(m, n);
-           std::mt19937_64 s_rng(splitmix64(seed ^ 0x9e3779b97f4a7c15ULL));
+           auto s_rng = make_rng(seed, 1);
            std::uniform_real_distribution<double> scale_dist(0.8, 1.2);
            std::uniform_real_distribution<double> log_gap_hi(-12.5, -11.5);
            std::uniform_real_distribution<double> log_gap_lo(-8.5, -7.5);
@@ -417,12 +297,13 @@ class MatrixRegistry {
 
            double c_hi = scale_dist(s_rng);
            double gap_hi = std::pow(10.0, log_gap_hi(s_rng));
-           // Keep lower cluster safely above 1e-15 * spike so all values count in delta/eta
+           // Keep lower cluster safely above 1e-15 * spike so all values count
+           // in delta/eta
            double c_lo = std::max(1.2e-15 * spike, 1e-5 * scale_dist(s_rng));
            double gap_lo = std::pow(10.0, log_gap_lo(s_rng));
 
-           const std::vector<double> centers = {
-               c_hi * (1.0 + gap_hi), c_hi, c_lo * (1.0 + gap_lo), c_lo};
+           const std::vector<double> centers = {c_hi * (1.0 + gap_hi), c_hi,
+                                                c_lo * (1.0 + gap_lo), c_lo};
            const std::vector<double> rel_noise = {1e-13, 1e-13, 1e-9, 1e-9};
 
            int rem = std::max(0, p - 1);

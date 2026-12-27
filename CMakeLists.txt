@@ -7,13 +7,14 @@ project(svd VERSION 1.0.0 LANGUAGES C CXX DESCRIPTION "Implementations of experi
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS YES CACHE BOOL "Export all symbols")
 
-set(THREADS 4 CACHE STRING "Number of threads for running tests")
+# set(THREADS 4 CACHE STRING "Number of threads for running tests")
 
-if(POLICY CMP0167)
-    cmake_policy(SET CMP0167 NEW)
-endif()
+# if(POLICY CMP0167)
+#     cmake_policy(SET CMP0167 NEW)
+# endif()
 
 # ======= Build Artifacts Directory ========
 
@@ -34,8 +35,8 @@ foreach(OUTPUTCONFIG ${CMAKE_CONFIGURATION_TYPES})
     set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${OUTPUTCONFIG} "${DEFAULT_OUTPUT_DIR}")
 endforeach()
 
-# Generate config.h in build directory
-configure_file(src/config.h.in config.h)
+# Generate config.h in build directory (moved to legacy/src/config.h.in)
+# configure_file(src/config.h.in config.h)
 
 # ============== Dependencies ==============
 
@@ -46,7 +47,7 @@ if(NOT Eigen3_FOUND)
     find_package(Eigen3 REQUIRED)
 endif()
 
-find_package(Boost REQUIRED)
+# find_package(Boost REQUIRED)
 
 find_package(lapacke QUIET CONFIG)
 if(TARGET lapacke)
@@ -77,34 +78,40 @@ endif()
 # ============ Framework Files =============
 
 set(HEADER_FILES
-    # Testing framework
-    src/lib/testing/generate_svd.h
-    src/lib/testing/SVD_Test.h
-    src/lib/testing/SVD_Test.cpp
-    src/lib/testing/SVD_Test_config.h
+    # Testing framework (moved to legacy/)
+    # src/lib/testing/generate_svd.h
+    # src/lib/testing/SVD_Test.h
+    # src/lib/testing/SVD_Test.cpp
+    # src/lib/testing/SVD_Test_config.h
 
     # Parallel tensor benchmark framework
     src/lib/benchmark/types.h
     src/lib/benchmark/metrics.h
     src/lib/benchmark/matrix_generators.h
     src/lib/benchmark/solver_registry.h
-    src/lib/benchmark/query.h
     src/lib/benchmark/storage.h
     src/lib/benchmark/thread_pool.h
     src/lib/benchmark/runner.h
-    src/lib/benchmark/tensor_view.h
 
-    # Standard algorithms
-    src/lib/dqds/dqds.h
-    src/lib/dqds/dqds.cpp
-    src/lib/jacobi/jacobi.h
-    src/lib/jacobi/jacobi.cpp
-    src/lib/golub_kahan/golub_kahan.h
-    src/lib/golub_kahan/golub_kahan.cpp
-    src/lib/iterative_refinement/iterative_refinement.h
-    src/lib/iterative_refinement/iterative_refinement.cpp
+    # LAPACK baseline wrappers (used by polar decomposition benchmark)
+    src/lib/dbdsvdx/dbdsvdx.h
+    src/lib/dbdsvdx/dbdsvdx.cpp
+    src/lib/dgesdd/dgesdd.h
+    src/lib/dgesdd/dgesdd.cpp
+    src/lib/dgesvd/dgesvd.h
+    src/lib/dgesvd/dgesvd.cpp
 
-    # Parfenov's & Drozdov's ideas
+    # Standard algorithms (moved to legacy/)
+    # src/lib/dqds/dqds.h
+    # src/lib/dqds/dqds.cpp
+    # src/lib/jacobi/jacobi.h
+    # src/lib/jacobi/jacobi.cpp
+    # src/lib/golub_kahan/golub_kahan.h
+    # src/lib/golub_kahan/golub_kahan.cpp
+    # src/lib/iterative_refinement/iterative_refinement.h
+    # src/lib/iterative_refinement/iterative_refinement.cpp
+
+    # Polar decomposition SVD algorithms
     src/lib/polar_decomposition/polar_enums.h
     src/lib/polar_decomposition/halley.h
     src/lib/polar_decomposition/halley.cpp
@@ -118,29 +125,31 @@ set(HEADER_FILES
     src/lib/polar_decomposition/diagonalizers.cpp
     src/lib/polar_decomposition/polar_svd.h
     src/lib/polar_decomposition/polar_svd.cpp
-    src/lib/idea1_givref/givens_refinement.h
-    src/lib/idea1_givref/givens_refinement.cpp
-    src/lib/idea2_revjac/reverse_jacobi.h
-    src/lib/idea2_revjac/reverse_jacobi.cpp
-    src/lib/idea2_revjac/pseudo_reverse_jacobi.h
-    src/lib/idea2_revjac/pseudo_reverse_jacobi.cpp
-    src/lib/idea3_naive/naive_mrrr/naive_mrrr.h
-    src/lib/idea3_naive/naive_mrrr/naive_mrrr.cpp
-    src/lib/idea3_naive/naive_bidiag_svd/naive_bidiag_svd.h
-    src/lib/idea3_naive/naive_bidiag_svd/naive_bidiag_svd.cpp
 
-    # Legacy
-    src/lib/idea1_givref/legacy/v0_givens_refinement.h
-    src/lib/idea1_givref/legacy/v0_givens_refinement.cpp
-    src/lib/idea1_givref/legacy/v1_givens_refinement.h
-    src/lib/idea1_givref/legacy/v1_givens_refinement.cpp
-    src/lib/idea2_revjac/legacy/v0_reverse_jacobi.h
-    src/lib/idea2_revjac/legacy/v0_reverse_jacobi.cpp
-    src/lib/idea3_naive/naive_mrrr/legacy/v0_naive_mrrr.h
-    src/lib/idea3_naive/naive_mrrr/legacy/v0_naive_mrrr.cpp
+    # Parfenov's & Drozdov's ideas (moved to legacy/)
+    # src/lib/idea1_givref/givens_refinement.h
+    # src/lib/idea1_givref/givens_refinement.cpp
+    # src/lib/idea2_revjac/reverse_jacobi.h
+    # src/lib/idea2_revjac/reverse_jacobi.cpp
+    # src/lib/idea2_revjac/pseudo_reverse_jacobi.h
+    # src/lib/idea2_revjac/pseudo_reverse_jacobi.cpp
+    # src/lib/idea3_naive/naive_mrrr/naive_mrrr.h
+    # src/lib/idea3_naive/naive_mrrr/naive_mrrr.cpp
+    # src/lib/idea3_naive/naive_bidiag_svd/naive_bidiag_svd.h
+    # src/lib/idea3_naive/naive_bidiag_svd/naive_bidiag_svd.cpp
 
-    # Umbrella header
-    src/lib/SVD_project.h
+    # Legacy (moved to legacy/)
+    # src/lib/idea1_givref/legacy/v0_givens_refinement.h
+    # src/lib/idea1_givref/legacy/v0_givens_refinement.cpp
+    # src/lib/idea1_givref/legacy/v1_givens_refinement.h
+    # src/lib/idea1_givref/legacy/v1_givens_refinement.cpp
+    # src/lib/idea2_revjac/legacy/v0_reverse_jacobi.h
+    # src/lib/idea2_revjac/legacy/v0_reverse_jacobi.cpp
+    # src/lib/idea3_naive/naive_mrrr/legacy/v0_naive_mrrr.h
+    # src/lib/idea3_naive/naive_mrrr/legacy/v0_naive_mrrr.cpp
+
+    # Umbrella header (moved to legacy/)
+    # src/lib/SVD_project.h
 )
 
 # ============= Build Targets ==============
@@ -149,11 +158,11 @@ set(HEADER_FILES
 add_library(svd INTERFACE)
 target_include_directories(svd INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+    # $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
 )
 target_link_libraries(svd INTERFACE
     Eigen3::Eigen
-    Boost::boost
+    # Boost::boost
     ${LAPACKE_TARGET}
     Threads::Threads
 )
@@ -174,8 +183,9 @@ function(svd_add_test TARGET_NAME)
     target_link_libraries(${TARGET_NAME} PRIVATE svd)
 endfunction()
 
-svd_add_test(svd_test testing.cpp)
-svd_add_test(svd_test_givref givens_refinement.cpp)
-svd_add_test(svd_test_revjac reverse_jacobi.cpp)
-svd_add_test(svd_test_golub_kahan golub_kahan.cpp)
+# Legacy test targets (moved to legacy/src/tests/)
+# svd_add_test(svd_test testing.cpp)
+# svd_add_test(svd_test_givref givens_refinement.cpp)
+# svd_add_test(svd_test_revjac reverse_jacobi.cpp)
+# svd_add_test(svd_test_golub_kahan golub_kahan.cpp)
 svd_add_test(svd_bench svd_bench.cpp)

@@ -24,7 +24,9 @@ struct SolverEntry {
   bool is_polar{false};
   std::function<SVDOutput(const Eigen::MatrixXd&)> solve;
 
-  std::string key() const { return algorithm + "|" + diagonalizer + "|" + dtype; }
+  std::string key() const {
+    return algorithm + "|" + diagonalizer + "|" + dtype;
+  }
 };
 
 class SolverRegistry {
@@ -111,81 +113,70 @@ class SolverRegistry {
     // Polar-decomposition SVD strategies
     // (Halley, Newton, Newton-Accelerated, Haghani)
     // ------------------------------------------------------------------------
-    auto register_polar_family =
-        [&]<SVD_Project::PolarAlgorithm PolarAlg>(
-            const std::string& algo_name, const std::string& polar_label) {
-          auto register_one =
-              [&]<SVD_Project::DiagonalizationAlgorithm DiagAlg>(
-                  const std::string& diag_name,
-                  const std::string& diag_desc) {
-                reg.register_polar(
-                    algo_name, diag_name,
-                    polar_label + " polar + " + diag_desc,
-                    [](const Eigen::MatrixXd& A) -> SVDOutput {
-                      SVD_Project::Polar_SVD<Eigen::MatrixXd, PolarAlg, DiagAlg>
-                          svd;
-                      svd.compute(A, Eigen::ComputeFullU | Eigen::ComputeFullV);
-                      return {svd.matrixU(), svd.singularValues(),
-                              svd.matrixV()};
-                    });
-              };
+    auto register_polar_family = [&]<SVD_Project::PolarAlgorithm PolarAlg>(
+                                     const std::string& algo_name,
+                                     const std::string& polar_label) {
+      auto register_one = [&]<SVD_Project::DiagonalizationAlgorithm DiagAlg>(
+                              const std::string& diag_name,
+                              const std::string& diag_desc) {
+        reg.register_polar(
+            algo_name, diag_name, polar_label + " polar + " + diag_desc,
+            [](const Eigen::MatrixXd& A) -> SVDOutput {
+              SVD_Project::Polar_SVD<Eigen::MatrixXd, PolarAlg, DiagAlg> svd;
+              svd.compute(A, Eigen::ComputeFullU | Eigen::ComputeFullV);
+              return {svd.matrixU(), svd.singularValues(), svd.matrixV()};
+            });
+      };
 
-          register_one.template operator()<
-              SVD_Project::DiagonalizationAlgorithm::TridiagDC>(
-              "tridiag_dc",
-              "Householder tridiagonal D&C (LAPACK dsyevd)");
-          register_one.template operator()<
-              SVD_Project::DiagonalizationAlgorithm::SelfAdjointEigen>(
-              "self_adjoint_eigen",
-              "Eigen::SelfAdjointEigenSolver on H");
-          register_one.template operator()<
-              SVD_Project::DiagonalizationAlgorithm::TwoSidedJacobi>(
-              "two_sided_jacobi",
-              "classical two-sided cyclic Jacobi on H");
-          register_one.template operator()<
-              SVD_Project::DiagonalizationAlgorithm::CholeskyOneSided>(
-              "cholesky_onesided",
-              "pivoted Cholesky & one-sided Jacobi on H");
-          register_one.template operator()<
-              SVD_Project::DiagonalizationAlgorithm::QDWH_EIG>(
-              "qdwh_eig",
-              "spectral divide & conquer (QDWH-EIG) on H");
-        };
+      register_one.template
+      operator()<SVD_Project::DiagonalizationAlgorithm::TridiagDC>(
+          "tridiag_dc", "Householder tridiagonal D&C (LAPACK dsyevd)");
+      register_one.template
+      operator()<SVD_Project::DiagonalizationAlgorithm::SelfAdjointEigen>(
+          "self_adjoint_eigen", "Eigen::SelfAdjointEigenSolver on H");
+      register_one.template
+      operator()<SVD_Project::DiagonalizationAlgorithm::TwoSidedJacobi>(
+          "two_sided_jacobi", "classical two-sided cyclic Jacobi on H");
+      register_one.template
+      operator()<SVD_Project::DiagonalizationAlgorithm::CholeskyOneSided>(
+          "cholesky_onesided", "pivoted Cholesky & one-sided Jacobi on H");
+      register_one
+          .template operator()<SVD_Project::DiagonalizationAlgorithm::QDWH_EIG>(
+              "qdwh_eig", "spectral divide & conquer (QDWH-EIG) on H");
+    };
 
-    register_polar_family.template operator()<
-        SVD_Project::PolarAlgorithm::Halley>("halley", "Halley (QDWH)");
-    register_polar_family.template operator()<
-        SVD_Project::PolarAlgorithm::Newton>("newton", "Newton");
-    register_polar_family.template operator()<
-        SVD_Project::PolarAlgorithm::NewtonAccelerated>(
-        "newton_accel", "Newton accelerated");
-    register_polar_family.template operator()<
-        SVD_Project::PolarAlgorithm::Haghani>("haghani", "Haghani (HSPolar)");
+    register_polar_family.template
+    operator()<SVD_Project::PolarAlgorithm::Halley>("halley", "Halley (QDWH)");
+    register_polar_family.template
+    operator()<SVD_Project::PolarAlgorithm::Newton>("newton", "Newton");
+    register_polar_family
+        .template operator()<SVD_Project::PolarAlgorithm::NewtonAccelerated>(
+            "newton_accel", "Newton accelerated");
+    register_polar_family
+        .template operator()<SVD_Project::PolarAlgorithm::Haghani>(
+            "haghani", "Haghani (HSPolar)");
 
     // ------------------------------------------------------------------------
     // Non-Polar Baselines (diagonalizer = "none")
     // ------------------------------------------------------------------------
     reg.register_baseline(
-        "dgesdd",
-        "LAPACK dgesdd (bidiagonal divide & conquer)",
+        "dgesdd", "LAPACK dgesdd (bidiagonal divide & conquer)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           DGESDD_SVD<Eigen::MatrixXd> svd(
               A, Eigen::ComputeFullU | Eigen::ComputeFullV);
           return {svd.matrixU(), svd.singularValues(), svd.matrixV()};
         });
 
-    reg.register_baseline(
-        "dgesvd",
-        "LAPACK dgesvd (bidiagonal implicit QR)",
-        [](const Eigen::MatrixXd& A) -> SVDOutput {
-          DGESVD_SVD<Eigen::MatrixXd> svd(
-              A, Eigen::ComputeFullU | Eigen::ComputeFullV);
-          return {svd.matrixU(), svd.singularValues(), svd.matrixV()};
-        });
+    reg.register_baseline("dgesvd", "LAPACK dgesvd (bidiagonal implicit QR)",
+                          [](const Eigen::MatrixXd& A) -> SVDOutput {
+                            DGESVD_SVD<Eigen::MatrixXd> svd(
+                                A, Eigen::ComputeFullU | Eigen::ComputeFullV);
+                            return {svd.matrixU(), svd.singularValues(),
+                                    svd.matrixV()};
+                          });
 
     reg.register_baseline(
-        "dbdsvdx",
-        "LAPACK dgesvdx/dbdsvdx (bisection & inverse iteration)",
+        "dbdsvdx", "LAPACK dgesvdx/dbdsvdx (bisection & inverse iteration)",
         [](const Eigen::MatrixXd& A) -> SVDOutput {
           DBDSVDX_SVD<Eigen::MatrixXd> svd(
               A, Eigen::ComputeFullU | Eigen::ComputeFullV);

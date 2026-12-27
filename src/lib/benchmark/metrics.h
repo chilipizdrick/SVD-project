@@ -21,7 +21,6 @@ inline void evaluate_svd_metrics(const MatrixInstance& inst,
   int p = std::min(m_rows, n_cols);
 
   rec.metrics.time_ms = time_ms;
-  rec.has_ground_truth = inst.has_ground_truth && (inst.S_true.size() == p);
 
   bool finite = true;
   if (S_calc.size() < p || U.rows() != m_rows || U.cols() < p ||
@@ -89,26 +88,24 @@ inline void evaluate_svd_metrics(const MatrixInstance& inst,
   double norm_A = A.norm();
   rec.metrics.rho = (norm_A > 0.0) ? (A - A_rec).norm() / norm_A : 0.0;
 
-  // 4. Forward singular value errors against ground truth (if available)
-  if (rec.has_ground_truth) {
-    Eigen::VectorXd s_sorted = S_calc.head(p);
-    std::sort(s_sorted.data(), s_sorted.data() + p, std::greater<double>());
-    double max_rel = 0.0;
-    double max_abs = 0.0;
-    double s0 = inst.S_true(0);
-    for (int j = 0; j < p; ++j) {
-      double s_c = s_sorted(j);
-      double s_t = inst.S_true(j);
-      double abs_diff = std::abs(s_c - s_t);
-      if (abs_diff > max_abs) max_abs = abs_diff;
-      if (s_t >= 1e-15 * s0 && s_t > 0.0) {
-        double rel_diff = abs_diff / s_t;
-        if (rel_diff > max_rel) max_rel = rel_diff;
-      }
+  // 4. Forward singular value errors against ground truth
+  Eigen::VectorXd s_sorted = S_calc.head(p);
+  std::sort(s_sorted.data(), s_sorted.data() + p, std::greater<>());
+  double max_rel = 0.0;
+  double max_abs = 0.0;
+  double s0 = (p > 0) ? inst.S_true(0) : 0.0;
+  for (int j = 0; j < p; ++j) {
+    double s_c = s_sorted(j);
+    double s_t = inst.S_true(j);
+    double abs_diff = std::abs(s_c - s_t);
+    if (abs_diff > max_abs) max_abs = abs_diff;
+    if (s_t >= 1e-15 * s0 && s_t > 0.0) {
+      double rel_diff = abs_diff / s_t;
+      if (rel_diff > max_rel) max_rel = rel_diff;
     }
-    rec.metrics.delta = max_rel;
-    rec.metrics.Delta = max_abs;
   }
+  rec.metrics.delta = max_rel;
+  rec.metrics.Delta = max_abs;
 }
 
 }  // namespace SVD_Project::Benchmark

@@ -191,11 +191,6 @@
         </label>
       </div>
 
-      <label class="field" style="margin-bottom:8px;">
-        <span>Выражение фильтрации</span>
-        <input type="text" id="txtQuery" placeholder="algo=halley and diag!=two_sided_jacobi" />
-      </label>
-
       <div class="filter-toolbar">
         <button class="btn" id="btnSelectAllFilters" type="button">Выбрать все фильтры</button>
         <button class="btn" id="btnDeselectAllFilters" type="button">Снять все фильтры</button>
@@ -221,21 +216,12 @@
 
     <div id="cliChips"></div>
 
-    <div class="chip-row" style="margin-top:8px;">
-      <span class="chip-label">свой размер:</span>
-      <input type="text" id="cliCustomSize" placeholder="напр. 50x50 или 300x150" style="width:170px;" />
-      <button class="btn" id="btnAddCliSize" type="button">Добавить</button>
-    </div>
-
     <div class="controls-grid" style="margin-top:10px;">
       <label class="field"><span>Запусков</span>
         <input type="number" id="cliTrials" value="5" min="1" />
       </label>
       <label class="field"><span>Seed</span>
         <input type="number" id="cliSeed" value="42" min="0" />
-      </label>
-      <label class="field"><span>Потоки (0 = авто)</span>
-        <input type="number" id="cliJobs" value="0" min="0" />
       </label>
       <label class="field"><span>Файл JSONL</span>
         <input type="text" id="cliOutput" value="benchmark_results.jsonl" />
@@ -283,12 +269,12 @@
     {
       key: "delta", sym: "δ", directional: true,
       formula: "δ = max<sub>j</sub> |σ̂<sub>j</sub> − σ<sub>j</sub>| / σ<sub>j</sub>",
-      desc: "Относительная ошибка вычисления сингулярных значений (при известном спектре)",
+      desc: "Относительная ошибка вычисления сингулярных значений",
     },
     {
       key: "Delta", sym: "Δ", directional: true,
       formula: "Δ = ‖Σ̂ − Σ‖<sub>∞</sub> = max<sub>j</sub> |σ̂<sub>j</sub> − σ<sub>j</sub>|",
-      desc: "Абсолютная ошибка вычисления сингулярных значений (при известном спектре)",
+      desc: "Абсолютная ошибка вычисления сингулярных значений",
     },
     {
       key: "sigma_min", sym: "σ_min", directional: false,
@@ -310,11 +296,10 @@
     algorithm: ["halley", "newton", "newton_accel", "haghani", "dgesdd", "dgesvd", "dbdsvdx", "eigen_jacobi"],
     diagonalizer: ["tridiag_dc", "self_adjoint_eigen", "two_sided_jacobi", "cholesky_onesided", "qdwh_eig", "none"],
     matrix_kind: [
-      "twin_clusters", "tight_10_clusters", "wide_hdr", "golub_int",
-      "kahan", "hilbert", "golub_kahan", "clustered_hdr",
-      "random_uniform", "spiked_clusters", "spiked_clusters_noisy"
+      "wide_hdr", "clustered_hdr", "random_uniform",
+      "spiked_clusters", "spiked_clusters_noisy"
     ],
-    matrix_size: ["100x100", "200x200", "500x500"],
+    matrix_size: ["100x100", "200x200"],
   };
 
   const AXIS_LABELS = {
@@ -352,7 +337,7 @@
       algorithm: new Set(DEFAULT_CATALOG.algorithm),
       diagonalizer: new Set(DEFAULT_CATALOG.diagonalizer),
       matrix_kind: new Set(DEFAULT_CATALOG.matrix_kind),
-      matrix_size: new Set(["100x100", "200x200", "500x500"]),
+      matrix_size: new Set(["100x100", "200x200"]),
     },
     trials: [],
     lastTables: [],
@@ -414,52 +399,6 @@
     return out;
   }
 
-  function globMatch(pat, txt) {
-    const esc = pat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-    return new RegExp("^" + esc + "$", "i").test(txt);
-  }
-
-  function evalQuery(expr, r) {
-    if (!expr || !expr.trim()) return true;
-    const normField = f => ({
-      algo: "algorithm", algorithm: "algorithm", diag: "diagonalizer", diagonalizer: "diagonalizer",
-      matrix: "matrix_kind", matrix_kind: "matrix_kind", kind: "matrix_kind",
-      size: "matrix_size", matrix_size: "matrix_size",
-      status: "status", trial: "trial"
-    })[f.toLowerCase()] || f.toLowerCase();
-
-    const orParts = expr.split(/\s+(?:or|\|\|?)\s+/i);
-    return orParts.some(orPart => {
-      const andParts = orPart.split(/\s+(?:and|&&?)\s+/i);
-      return andParts.every(raw => {
-        let s = raw.trim().replace(/^\(+|\)+$/g, "").trim();
-        let neg = false;
-        if (/^(?:not\s+|!)/i.test(s)) { neg = true; s = s.replace(/^(?:not\s+|!)/i, "").trim(); }
-        let m;
-        if ((m = s.match(/^(\w+)\s+not\s+in\s*\(([^)]+)\)$/i))) {
-          const fv = String(r[normField(m[1])] ?? "");
-          const list = m[2].split(",").map(x => x.trim());
-          const ok = !list.some(v => globMatch(v, fv));
-          return neg ? !ok : ok;
-        }
-        if ((m = s.match(/^(\w+)\s+in\s*\(([^)]+)\)$/i))) {
-          const fv = String(r[normField(m[1])] ?? "");
-          const list = m[2].split(",").map(x => x.trim());
-          const ok = list.some(v => globMatch(v, fv));
-          return neg ? !ok : ok;
-        }
-        if ((m = s.match(/^(\w+)\s*(!=|==|=)\s*(.+)$/))) {
-          const fv = String(r[normField(m[1])] ?? "");
-          const tv = m[3].trim().replace(/^['"]|['"]$/g, "");
-          const eq = globMatch(tv, fv);
-          const ok = (m[2] === "!=") ? !eq : eq;
-          return neg ? !ok : ok;
-        }
-        return true;
-      });
-    });
-  }
-
   function coordKey(r) {
     return `${r.algorithm}|${r.diagonalizer}|${r.matrix_kind}|${r.matrix_size}|${r.dtype}|${r.trial}`;
   }
@@ -490,10 +429,6 @@
       const vals = Array.from(new Set(state.records.map(r => String(r[ax] ?? "")))).sort();
       state.allVals[ax] = vals;
       state.chipState[ax] = new Set(vals);
-      // Merge newly discovered values into CLI catalog
-      if (state.cliCatalog[ax]) {
-        vals.forEach(v => { if (!state.cliCatalog[ax].includes(v)) state.cliCatalog[ax].push(v); });
-      }
     }
     state.trials = Array.from(new Set(state.records.map(r => r.trial))).sort((a, b) => a - b);
 
@@ -505,7 +440,6 @@
       selTrial.appendChild(opt);
     });
     renderChips();
-    renderCliChips();
   }
 
   function isMetricAxisMode() {
@@ -589,7 +523,7 @@
   }
 
   function renderCliPreview() {
-    const parts = ["./build/svd_bench run"];
+    const parts = ["./build/svd_bench"];
     const algos = state.cliCatalog.algorithm.filter(v => state.cliSelected.algorithm.has(v));
     const diags = state.cliCatalog.diagonalizer.filter(v => state.cliSelected.diagonalizer.has(v));
     const mats = state.cliCatalog.matrix_kind.filter(v => state.cliSelected.matrix_kind.has(v));
@@ -604,8 +538,6 @@
     if (Number.isFinite(trials) && trials > 0) parts.push(`--trials ${trials}`);
     const seed = $("cliSeed").value.trim();
     if (seed !== "") parts.push(`--seed ${seed}`);
-    const jobs = Number($("cliJobs").value);
-    if (Number.isFinite(jobs) && jobs > 0) parts.push(`-j ${jobs}`);
 
     const out = $("cliOutput").value.trim() || "benchmark_results.jsonl";
     parts.push(`-o ${out}`);
@@ -613,14 +545,13 @@
   }
 
   function getFilteredRecords() {
-    const q = $("txtQuery").value;
     const tmode = $("selTrial").value;
     return state.records.filter(r => {
       for (const ax of ["algorithm", "diagonalizer", "matrix_kind", "matrix_size"]) {
         if (!state.chipState[ax].has(String(r[ax] ?? ""))) return false;
       }
       if (tmode.startsWith("exact:") && r.trial !== Number(tmode.slice(6))) return false;
-      return evalQuery(q, r);
+      return true;
     });
   }
 
@@ -852,7 +783,6 @@
         <tr><td>solver (алгоритм + диагонализатор)</td><td><strong>${diagSolverKey(r)}</strong></td></tr>
         <tr><td>матрица</td><td>${r.matrix_kind} (${r.matrix_size}, ${r.dtype})</td></tr>
         <tr><td>запуск / seed</td><td>${r.trial} / ${r.seed}</td></tr>
-        <tr><td>потоки</td><td>${r.runner_jobs}</td></tr>
         <tr><td>статус</td><td>${r.status} ${r.error_msg || ""}</td></tr>
       </table>
       <h3 style="font-size:0.86rem; margin:12px 0 6px;">Метрики</h3>
@@ -907,25 +837,9 @@
 
   ["selMetric","selTable","selTrial","chkBroadcast","chkHeatmap"]
     .forEach(id => $(id).addEventListener("change", renderAll));
-  $("txtQuery").addEventListener("input", renderAll);
 
-  ["cliTrials","cliSeed","cliJobs","cliOutput"]
+  ["cliTrials","cliSeed","cliOutput"]
     .forEach(id => $(id).addEventListener("input", renderCliPreview));
-
-  $("btnAddCliSize").onclick = () => {
-    const raw = $("cliCustomSize").value.trim().toLowerCase();
-    if (!raw) return;
-    const norm = /^\d+$/.test(raw) ? `${raw}x${raw}` : (/^\d+x\d+$/.test(raw) ? raw : "");
-    if (!norm) return;
-    if (!state.cliCatalog.matrix_size.includes(norm)) state.cliCatalog.matrix_size.push(norm);
-    state.cliSelected.matrix_size.add(norm);
-    $("cliCustomSize").value = "";
-    renderCliChips();
-    renderCliPreview();
-  };
-  $("cliCustomSize").addEventListener("keydown", e => {
-    if (e.key === "Enter") { e.preventDefault(); $("btnAddCliSize").click(); }
-  });
 
   $("btnCloseDrawer").onclick = () => $("drawerBackdrop").classList.remove("open");
   $("drawerBackdrop").onclick = e => { if (e.target === $("drawerBackdrop")) $("drawerBackdrop").classList.remove("open"); };
